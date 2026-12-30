@@ -103,9 +103,26 @@ namespace Dezolati.Services
         public static List<string> CellsNear(double lat, double lon) =>
             CellsIn(lat - 0.01, lon - 0.015, lat + 0.01, lon + 0.015);
 
+        /// <summary>Čtverec je pokrytý katalogem (ČR nebo stažená země) – pak se z Overpassu nestahuje.</summary>
         public static bool HasCell(string key)
         {
-            lock (MemLock) return _national != null || Cells.ContainsKey(key);
+            lock (MemLock) return Cells.ContainsKey(key) || IsCovered(key);
+        }
+
+        // volat pod MemLock
+        private static bool IsCovered(string key)
+        {
+            if (_covered.Contains(key)) return true;
+            if (_national == null) return false;
+            var (lat, lon) = CellCenter(key);
+            return CzBorder.Contains(lat, lon);   // prázdné čtverce v ČR (lesy) katalog pokrývá taky
+        }
+
+        private static (double Lat, double Lon) CellCenter(string key)
+        {
+            var parts = key.Split('_');
+            return ((int.Parse(parts[0], CultureInfo.InvariantCulture) + 0.5) * LatStep,
+                    (int.Parse(parts[1], CultureInfo.InvariantCulture) + 0.5) * LonStep);
         }
 
         /// <summary>Je v telefonu aspoň něco?</summary>
@@ -126,7 +143,16 @@ namespace Dezolati.Services
             lock (MemLock) national = _nationalTask;
             if (national is { IsCompleted: false })
                 await national.WaitAsync(ct);
-            if (HasNational) return 0;
+            var list = keys.Distinct().ToList();
+            // mimo ČR: katalog té země (GitHub), když už je; jinak si o něj říct a zatím čtverce z Overpassu
+            if (list.Count > 0)
+            {
+                var (clat, clon) = CellCenter(list[0]);
+                try { await EnsureForeignAsync(clat, clon, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Katalog země: {ex.Message}"); }
+            }
+            keys = list.Where(k => { lock (MemLock) return !IsCovered(k); }).ToList();
 
             var downloaded = 0;
             Exception? last = null;
@@ -228,7 +254,9 @@ namespace Dezolati.Services
 
         private static void Rebuild()
         {
-            var all = (_national ?? new List<PubInfo>()).Concat(Cells.Values.SelectMany(c => c));
+            var catalogs = (_national ?? new List<PubInfo>()).Concat(Foreign.Values.SelectMany(c => c)).ToList();
+            _covered = catalogs.Select(p => CellOf(p.Lat, p.Lon)).ToHashSet();
+            var all = catalogs.Concat(Cells.Values.SelectMany(c => c));
             var byId = new Dictionary<string, PubInfo>();
             foreach (var p in all)
             {
@@ -285,10 +313,12 @@ namespace Dezolati.Services
                     }
                 }
                 catch { }
+                var foreign = LoadForeignFromDisk();
                 lock (MemLock)
                 {
                     foreach (var kv in loaded) Cells[kv.Key] = kv.Value;
                     if (national is { Count: > 0 }) _national = national;
+                    foreach (var kv in foreign) Foreign[kv.Key] = kv.Value;
                     if (details != null) foreach (var d in details) Details[d.Id] = d;
                     Rebuild();
                 }
@@ -299,6 +329,143 @@ namespace Dezolati.Services
                 Lock.Release();
             }
             StartNationalRefresh();
+        }
+
+        // ---------------- katalogy zahraničí (GitHub, podle toho, kde někdo z appky je) ----------------
+        //
+        // Index katalog.json u vydání „katalog“: {"regions":[{"id","name","file","bbox":[w,s,e,n],"updated","count"}]}.
+        // Jsem mimo ČR → vezmu nejmenší oblast, do které padnu, a stáhnu její hospody (obnova po 14 dnech).
+        // Oblast v indexu není (nebo i je – ať se týdně obnovuje) → zápis CatalogWanted/{zaokrouhlená poloha}
+        // a GitHub Action (deploy/hospody-svet.yml) ji do hodiny postaví. Mezitím čtverce z Overpassu.
+
+        /// <summary>Kde leží katalogy zemí (web je má u sebe v data/, appka bere z GitHubu).</summary>
+        public static string ForeignBaseUrl { get; set; } = "https://github.com/El-Pietro/Dezolati/releases/download/katalog/";
+        private const string ForeignDirName = "hospody_zeme";
+        private static readonly TimeSpan ForeignMaxAge = TimeSpan.FromDays(14);
+        private static readonly TimeSpan IndexMaxAge = TimeSpan.FromHours(6);
+        private static string ForeignDir => Path.Combine(FileSystem.AppDataDirectory, ForeignDirName);
+        private static string IndexPath => Path.Combine(ForeignDir, "katalog.json");
+        private static readonly Dictionary<string, List<PubInfo>> Foreign = new();   // oblast → hospody
+        private static HashSet<string> _covered = new();                           // čtverce s hospodami z katalogů
+        private static List<ForeignRegion>? _index;
+        private static DateTime _indexAt = DateTime.MinValue, _foreignFailedAt = DateTime.MinValue;
+        private static readonly SemaphoreSlim ForeignLock = new(1, 1);
+
+        private sealed record ForeignRegion(string Id, string File, double W, double S, double E, double N)
+        {
+            public bool Contains(double lat, double lon) => lat >= S && lat <= N && lon >= W && lon <= E;
+            public double Area => (E - W) * (N - S);
+        }
+
+        private static List<ForeignRegion> ParseIndex(string json)
+        {
+            var list = new List<ForeignRegion>();
+            using var doc = JsonDocument.Parse(json);
+            foreach (var r in doc.RootElement.GetProperty("regions").EnumerateArray())
+            {
+                var b = r.GetProperty("bbox");
+                list.Add(new ForeignRegion(r.GetProperty("id").GetString() ?? "", r.GetProperty("file").GetString() ?? "",
+                    b[0].GetDouble(), b[1].GetDouble(), b[2].GetDouble(), b[3].GetDouble()));
+            }
+            return list.Where(r => r.Id.Length > 0 && r.File.EndsWith(".csv.gz", StringComparison.Ordinal)).ToList();
+        }
+
+        private static Dictionary<string, List<PubInfo>> LoadForeignFromDisk()
+        {
+            var result = new Dictionary<string, List<PubInfo>>();
+            try
+            {
+                if (!File.Exists(IndexPath)) return result;
+                _index = ParseIndex(File.ReadAllText(IndexPath));
+                foreach (var r in _index)
+                {
+                    var path = Path.Combine(ForeignDir, r.File);
+                    if (!File.Exists(path)) continue;
+                    try { result[r.Id] = ParseGz(File.ReadAllBytes(path)); } catch { }
+                }
+            }
+            catch { }
+            return result;
+        }
+
+        private static async Task EnsureForeignAsync(double lat, double lon, CancellationToken ct)
+        {
+            if (CzBorder.Contains(lat, lon)) return;
+            await ForeignLock.WaitAsync(ct);
+            try
+            {
+                // index (malý soubor) – z paměti, z telefonu, nebo čerstvý z GitHubu
+                if ((_index == null || DateTime.UtcNow - _indexAt > IndexMaxAge) && Net.IsOnline
+                    && DateTime.UtcNow - _foreignFailedAt > TimeSpan.FromMinutes(10))
+                {
+                    try
+                    {
+                        var json = await Http.GetStringAsync(ForeignBaseUrl + "katalog.json", ct);
+                        _index = ParseIndex(json);
+                        Directory.CreateDirectory(ForeignDir);
+                        await File.WriteAllTextAsync(IndexPath, json, ct);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        _foreignFailedAt = DateTime.UtcNow;   // index ještě není / bez signálu → čtverce
+                        System.Diagnostics.Debug.WriteLine($"Index katalogů: {ex.Message}");
+                    }
+                    _indexAt = DateTime.UtcNow;
+                }
+
+                _ = WishAsync(lat, lon);   // ať se katalog téhle oblasti postaví / týdně obnovuje
+                var region = _index?.Where(r => r.Contains(lat, lon)).OrderBy(r => r.Area).FirstOrDefault();
+                if (region == null) return;
+
+                var path = Path.Combine(ForeignDir, region.File);
+                var fresh = File.Exists(path) && DateTime.Now - File.GetLastWriteTime(path) < ForeignMaxAge;
+                bool loaded;
+                lock (MemLock) loaded = Foreign.ContainsKey(region.Id);
+                if (fresh && loaded) return;
+                if (!fresh && Net.IsOnline)
+                {
+                    var bytes = await Http.GetByteArrayAsync(ForeignBaseUrl + region.File, ct);
+                    var pubs = ParseGz(bytes);
+                    Directory.CreateDirectory(ForeignDir);
+                    await File.WriteAllBytesAsync(path + ".tmp", bytes, ct);
+                    File.Move(path + ".tmp", path, overwrite: true);
+                    lock (MemLock) { Foreign[region.Id] = pubs; Rebuild(); }
+                }
+                else if (File.Exists(path) && !loaded)
+                {
+                    var pubs = ParseGz(await File.ReadAllBytesAsync(path, ct));
+                    lock (MemLock) { Foreign[region.Id] = pubs; Rebuild(); }
+                }
+                else return;
+                Changed?.Invoke();
+            }
+            finally
+            {
+                ForeignLock.Release();
+            }
+        }
+
+        /// <summary>„Někdo z appky je tady“ (poloha zaokrouhlená na půl stupně, ~50 km) – nejvýš jednou za den.</summary>
+        private static async Task WishAsync(double lat, double lon)
+        {
+            try
+            {
+                if (AuthSession.Uid == null || !Net.IsOnline) return;
+                double rl = Math.Round(lat * 2) / 2, ro = Math.Round(lon * 2) / 2;
+                var key = string.Create(CultureInfo.InvariantCulture, $"{rl:0.0}_{ro:0.0}");
+                var today = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (Preferences.Get("catalog_wish_" + key, "") == today) return;
+                await FirestoreRest.PatchAsync($"CatalogWanted/{key}", new Dictionary<string, object?>
+                {
+                    ["Lat"] = rl, ["Lon"] = ro, ["At"] = DateTime.UtcNow
+                });
+                Preferences.Set("catalog_wish_" + key, today);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Přání katalogu: {ex.Message}");
+            }
         }
 
         // ---------------- katalog celé ČR (GitHub) ----------------
@@ -332,13 +499,17 @@ namespace Dezolati.Services
                 await File.WriteAllBytesAsync(tmp, bytes);
                 File.Move(tmp, NationalPath, overwrite: true);
 
+                List<string> dropped;
                 lock (MemLock)
                 {
                     _national = pubs;
-                    Cells.Clear();          // čtverce už nejsou potřeba
+                    Rebuild();
+                    // čtverce, které katalog pokrývá, už nejsou potřeba (zahraniční zůstávají)
+                    dropped = Cells.Keys.Where(IsCovered).ToList();
+                    foreach (var k in dropped) Cells.Remove(k);
                     Rebuild();
                 }
-                try { Directory.Delete(Dir, recursive: true); } catch { }
+                foreach (var k in dropped) try { File.Delete(CellPath(k)); } catch { }
             }
             catch (Exception ex)
             {
@@ -589,6 +760,39 @@ namespace Dezolati.Services
                     FirstOf(Col(15), Col(16))));
             }
             return result;
+        }
+    }
+    /// <summary>
+    /// Hrubá hranice ČR (~5 km přesnost) – co katalog ČR pokrývá a kdy hledat katalog jiné země.
+    /// Obdélník nestačí: Drážďany nebo Linec by v něm byly „v ČR“.
+    /// </summary>
+    public static class CzBorder
+    {
+        // (zem. délka, šířka) po směru hodin od Aše
+        private static readonly (double Lon, double Lat)[] Poly =
+        {
+            (12.09, 50.25), (12.30, 50.33), (12.51, 50.40), (12.94, 50.41), (13.25, 50.59), (13.55, 50.71), (13.90, 50.79),
+            (14.22, 50.87), (14.38, 51.03), (14.55, 51.00), (14.82, 50.87), (14.98, 51.02), (15.26, 50.97), (15.53, 50.78),
+            (15.83, 50.76), (16.10, 50.66), (16.27, 50.67), (16.44, 50.57), (16.21, 50.42), (16.55, 50.16), (16.70, 50.10),
+            (16.88, 50.22), (16.95, 50.44), (17.05, 50.45), (17.20, 50.36), (17.45, 50.24), (17.72, 50.32), (17.70, 50.18), (18.03, 50.07),
+            (18.05, 49.97), (18.58, 49.91), (18.85, 49.52), (18.55, 49.48), (18.39, 49.33), (18.10, 49.09), (17.83, 48.92),
+            (17.52, 48.81), (17.10, 48.85), (16.94, 48.62), (16.66, 48.79), (16.40, 48.73), (16.08, 48.75), (15.80, 48.87),
+            (15.42, 48.99), (15.15, 48.99), (14.98, 48.78), (14.71, 48.59), (14.32, 48.55), (14.04, 48.62), (13.82, 48.77),
+            (13.51, 48.94), (13.18, 49.14), (12.90, 49.34), (12.66, 49.43), (12.51, 49.68), (12.40, 49.76), (12.47, 49.95),
+            (12.27, 50.08), (12.20, 50.12), (12.10, 50.20)
+        };
+
+        public static bool Contains(double lat, double lon)
+        {
+            if (lat < 48.5 || lat > 51.1 || lon < 12.0 || lon > 18.9) return false;
+            var inside = false;
+            for (int i = 0, j = Poly.Length - 1; i < Poly.Length; j = i++)
+            {
+                var (xi, yi) = Poly[i];
+                var (xj, yj) = Poly[j];
+                if ((yi > lat) != (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside;
         }
     }
 }

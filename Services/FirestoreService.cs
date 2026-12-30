@@ -50,6 +50,7 @@ namespace Dezolati.Services
                 fields["CurrentPubAt"] = null;
                 fields["CurrentPubLat"] = null;
                 fields["CurrentPubLon"] = null;
+                fields["TallyPubId"] = null;   // počítadlo hospody (functions/index.js) taky pryč
             }
             return FirestoreRest.PatchAsync($"Users/{userId}", fields);
         }
@@ -152,11 +153,15 @@ namespace Dezolati.Services
             var now = DateTime.UtcNow;
             var day = UserSession.CurrentPubDay;   // den se určí teď, ne až při odeslání
 
-            // kde jsem: při ručním zápisu podle polohy, z připomínky (bez polohy) jako minule
+            // kde jsem: při ručním zápisu podle polohy, z připomínky (bez polohy) jako minule;
+            // v ručním režimu (Nastavení „Ručně“) se GPS na místo nepoužije
             var last = PushService.LastPlace(userId, day);
-            var place = fromReminder ? last : await PushService.PlaceHereAsync();
+            var inSession = UserSession.LastDrinkAt is DateTime ld && now - ld.ToUniversalTime() < TimeSpan.FromHours(3);
+            var place = fromReminder ? last
+                : PlaceOverride.ManualMode ? PlaceInfo.Unknown
+                : await PushService.PlaceHereAsync();
             // event: vánoční trhy (hospoda nebo domov do 20 m mají přednost) + zaokrouhlená poloha pro zpětné odznaky
-            // ruční oprava místa z lístku má přednost (platí do 50 m a dokud nejsem u jiné hospody)
+            // ruční volba místa má přednost (drží celé sezení, viz PlaceOverride)
             string? trhId = null; double? evLat = null, evLon = null;
             var me = LastLocation.Get(TimeSpan.FromMinutes(2));
             if (!fromReminder && PlaceOverride.Apply(place, me, day) is { } fixedPlace)
@@ -166,7 +171,11 @@ namespace Dezolati.Services
                 else if (me is { } m) (evLat, evLon) = (Math.Round(m.Lat, 3), Math.Round(m.Lon, 3));
             }
             else if (!fromReminder)
+            {
+                // poloha nevěděla (nepřesná, ruční režim) → místo z předchozího zápisu sezení
+                if (place.Place == null && inSession && last.Place != null) place = last;
                 (place, trhId, evLat, evLon) = Trhy.Apply(place, day);
+            }
             // akce u kámoše: jsem do 100 m od místa akce a v jejím čase → pivo se počítá i na akční lístek
             var akceId = !fromReminder && me is { } here ? AkceService.AttendingAt(here.Lat, here.Lon, DateTime.Now) : null;
             var newVisit = place.PubId != null && place.PubId != last.PubId;

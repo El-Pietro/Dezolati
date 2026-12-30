@@ -8,6 +8,11 @@ using Mapsui.Nts;
 using Mapsui.Projections;
 using Mapsui.Styles;
 using Mapsui.Tiling;
+using Mapsui.Tiling.Layers;
+using BruTile;
+using BruTile.Predefined;
+using BruTile.Web;
+using BruTile.Wmsc;
 using Mapsui.UI.Maui;
 using MBrush = Mapsui.Styles.Brush;
 using NtsGeometry = NetTopologySuite.Geometries.Geometry;
@@ -234,10 +239,76 @@ public partial class Hospody : ContentPage, IQueryAttributable
         }
     }
 
+    // ---------------- letecká mapa ----------------
+
+    private const string UserAgent = "Dezolati/2.2 (cz.elpietro.dezolati)";
+    private const string KeyAerial = "map_aerial";
+    private static readonly GlobalSphericalMercator CuzkSchema = new("image/jpeg", YAxis.OSM, 0, 20, "ortofoto");
+    // ČR (zhruba) ve Spherical Mercator – uvnitř ortofoto ČÚZK, venku Esri
+    private static readonly (double MinX, double MinY, double MaxX, double MaxY) CzBox = MercatorBox(12.09, 48.55, 18.87, 51.06);
+
+    private static (double, double, double, double) MercatorBox(double lon1, double lat1, double lon2, double lat2)
+    {
+        var (x1, y1) = SphericalMercator.FromLonLat(lon1, lat1);
+        var (x2, y2) = SphericalMercator.FromLonLat(lon2, lat2);
+        return (x1, y1, x2, y2);
+    }
+    private TileLayer? osmTiles, esriImagery, cuzkPhoto, esriRoads, esriPlaces;
+    private bool aerial;
+
+    private static TileLayer EsriLayer(string service, string name) =>
+        new(new HttpTileSource(new GlobalSphericalMercator(),
+            $"https://services.arcgisonline.com/ArcGIS/rest/services/{service}/MapServer/tile/{{z}}/{{y}}/{{x}}",
+            name: name, userAgent: UserAgent)) { Name = name, Enabled = false };
+
+    private void OnAerialTapped(object? sender, TappedEventArgs e) => ApplyAerial(!aerial);
+
+    private void ApplyAerial(bool on)
+    {
+        aerial = on;
+        Preferences.Set(KeyAerial, on);
+        if (osmTiles != null) osmTiles.Enabled = !on;
+        if (esriRoads != null) esriRoads.Enabled = on;
+        if (esriPlaces != null) esriPlaces.Enabled = on;
+        UpdateAerialCoverage();
+        AerialLabel.Text = on ? "🗺️ Mapa" : "✈️ Letecká";
+        mapControl?.Map.RefreshData();
+    }
+
+    /// <summary>Střed mapy v ČR → ortofoto ČÚZK (ostřejší), jinde Esri World Imagery.</summary>
+    private void UpdateAerialCoverage()
+    {
+        if (cuzkPhoto == null || esriImagery == null) return;
+        var inCz = true;
+        if (mapControl?.Map.Navigator.Viewport is { } vp)
+            inCz = vp.CenterX >= CzBox.MinX && vp.CenterX <= CzBox.MaxX && vp.CenterY >= CzBox.MinY && vp.CenterY <= CzBox.MaxY;
+        var cz = aerial && inCz;
+        var esri = aerial && !inCz;
+        if (cuzkPhoto.Enabled != cz) cuzkPhoto.Enabled = cz;
+        if (esriImagery.Enabled != esri) esriImagery.Enabled = esri;
+        var text = !aerial ? "© přispěvatelé OpenStreetMap"
+            : cz ? "© ČÚZK (CC BY 4.0) · popisky © Esri" : "© Esri, Maxar, Earthstar Geographics";
+        if (MainThread.IsMainThread) AttributionLabel.Text = text;
+        else MainThread.BeginInvokeOnMainThread(() => AttributionLabel.Text = text);
+    }
+
     private void CreateMap()
     {
         var map = new Mapsui.Map();
-        map.Layers.Add(OpenStreetMap.CreateTileLayer("Dezolati/2.2 (cz.elpietro.dezolati)"));
+        osmTiles = OpenStreetMap.CreateTileLayer(UserAgent);
+        map.Layers.Add(osmTiles);
+        // letecká: v ČR ortofoto ČÚZK (WMS), jinde Esri World Imagery; přes to popisky silnic a míst (Esri)
+        esriImagery = EsriLayer("World_Imagery", "Esri letecká");
+        cuzkPhoto = new TileLayer(new HttpTileSource(CuzkSchema,
+            new WmscRequest(new Uri("https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer"), CuzkSchema,
+                new[] { "0" }, new[] { "" }, new Dictionary<string, string> { ["TRANSPARENT"] = "false" }, "1.1.1"),
+            "ČÚZK ortofoto", userAgent: UserAgent)) { Name = "ČÚZK ortofoto", Enabled = false };
+        esriRoads = EsriLayer("Reference/World_Transportation", "Esri silnice");
+        esriPlaces = EsriLayer("Reference/World_Boundaries_and_Places", "Esri místa");
+        map.Layers.Add(esriImagery);
+        map.Layers.Add(cuzkPhoto);
+        map.Layers.Add(esriRoads);
+        map.Layers.Add(esriPlaces);
 
         pubLayer = new MemoryLayer("Hospody") { Style = null, IsMapInfoLayer = true };
         meLayer = new MemoryLayer("Já") { Style = null };
@@ -252,13 +323,16 @@ public partial class Hospody : ContentPage, IQueryAttributable
         ShowHome();
 
         // posun / přiblížení mapy → dotáhnout hospody ve výřezu (s prodlevou, ať se nestahuje při každém pohybu)
-        map.Navigator.ViewportChanged += (_, _) => ScheduleViewportCheck();
+        map.Navigator.ViewportChanged += (_, _) => { ScheduleViewportCheck(); UpdateAerialCoverage(); };
+        ApplyAerial(Preferences.Get(KeyAerial, false));
         PubCatalog.Changed += () => MainThread.BeginInvokeOnMainThread(async () => await EnsureViewportAsync(CancellationToken.None, showErrors: false));
         Favorites.Changed += () => MainThread.BeginInvokeOnMainThread(async () => ShowPubs(await PubCatalog.GetAsync()));
 
-        // výchozí pohled: Brno
-        var (x, y) = SphericalMercator.FromLonLat(16.6068, 49.1951);
-        map.Home = n => n.CenterOnAndZoomTo(new MPoint(x, y), ResolutionOverview);
+        // výchozí pohled: kde jsem byl naposledy (bez čekání na GPS a síť), jinak domov, jinak Brno
+        var start = LastLocation.Get(TimeSpan.FromDays(60)) ?? HomePlace.Location;
+        var (x, y) = SphericalMercator.FromLonLat(start?.Lon ?? 16.6068, start?.Lat ?? 49.1951);
+        var startRes = start != null ? ResolutionStreet : ResolutionOverview;
+        map.Home = n => n.CenterOnAndZoomTo(new MPoint(x, y), startRes);
 
         mapControl = new MapControl
         {
@@ -277,6 +351,8 @@ public partial class Hospody : ContentPage, IQueryAttributable
 
     private async Task LoadPubsAsync(bool force = false)
     {
+        // poloha hned, souběžně s hospodami (dřív až po načtení katalogu → na slabém signálu mapa visela na Brně)
+        var centered = focus == null && !HomeCard.IsVisible ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
         LoadingBox.IsVisible = true;
         LoadingSpinner.IsRunning = true;
         RetryButton.IsVisible = false;
@@ -292,7 +368,11 @@ public partial class Hospody : ContentPage, IQueryAttributable
 
             if (focus != null) ApplyFocus();             // přišlo se ze statistik kámoše → tam, ne ke mně
             else if (HomeCard.IsVisible && (picking ? MapPick.Start ?? HomePlace.Location : HomePlace.Location) != null) { }   // domov / výběr místa: zůstat na zadaném bodě
-            else await CenterOnMeAsync(silent: true);
+            else
+            {
+                await centered;
+                await CenterOnMeAsync(silent: true, move: false);   // hospody už jsou → nabídnout tu, ve které sedím
+            }
             await EnsureViewportAsync(CancellationToken.None, showErrors: !PubCatalog.HasAny);
             _ = ShowFriendsAsync();
         }
@@ -920,7 +1000,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
     }
 
     /// <summary>Najde polohu, vycentruje mapu a nabídne nejbližší hospodu.</summary>
-    private async Task CenterOnMeAsync(bool silent)
+    private async Task CenterOnMeAsync(bool silent, bool move = true)
     {
         try
         {
@@ -947,7 +1027,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
                 return;
             }
 
-            LastLocation.Remember(loc.Latitude, loc.Longitude);
+            LastLocation.Remember(loc.Latitude, loc.Longitude, loc.Accuracy);
             var (x, y) = SphericalMercator.FromLonLat(loc.Longitude, loc.Latitude);
             if (meLayer != null)
             {
@@ -956,7 +1036,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
                 meLayer.Features = new List<IFeature> { me };
                 meLayer.DataHasChanged();
             }
-            mapControl?.Map.Navigator.CenterOnAndZoomTo(new MPoint(x, y), ResolutionStreet);
+            if (move) mapControl?.Map.Navigator.CenterOnAndZoomTo(new MPoint(x, y), ResolutionStreet);
 
             // sedíš v hospodě? (do 60 m)
             var near = AddCard.IsVisible || HomeCard.IsVisible ? null : PubService.Nearest(loc.Latitude, loc.Longitude, 60);

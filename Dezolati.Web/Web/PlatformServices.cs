@@ -129,7 +129,7 @@ namespace Dezolati.Services
         {
             var loc = await Dezolati.Web.WebGeo.GetAsync(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
             if (loc is not { } l) return null;
-            LastLocation.Remember(l.Lat, l.Lon);
+            LastLocation.Remember(l.Lat, l.Lon, l.Accuracy);
             return (l.Lat, l.Lon, l.Accuracy);
         }
 
@@ -141,7 +141,9 @@ namespace Dezolati.Services
                 var loc = await Dezolati.Web.WebGeo.GetAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(10));
                 if (loc is not { } l) return PlaceInfo.Unknown;
 
-                LastLocation.Remember(l.Lat, l.Lon);
+                LastLocation.Remember(l.Lat, l.Lon, l.Accuracy);
+                // poloha „lítá“ (v hospodě, slabé GPS) → podle ní nic nepoznávat; zápis vezme místo z předchozího
+                if (l.Accuracy is double acc && acc > LastLocation.MaxPlaceAccuracy) return PlaceInfo.Unknown;
                 // domov má přednost před hospodou vedle (ruční oprava na lístku to přebije)
                 var homeDist = HomePlace.Location is { } home ? PubCatalog.DistanceMeters(l.Lat, l.Lon, home.Lat, home.Lon) : double.MaxValue;
                 var nearHome = homeDist <= HomePlace.RadiusMeters;

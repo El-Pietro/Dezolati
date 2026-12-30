@@ -92,6 +92,15 @@ namespace Dezolati.Services
 
         public int Start { get; set; } = 501;
         public bool DoubleOut { get; set; } = true;
+        /// <summary>Master out: zavírá se doublem i triplem (DoubleOut je pak false).</summary>
+        public bool MasterOut { get; set; }
+        private bool StrictOut => DoubleOut || MasterOut;
+
+        /// <summary>„ · double out“ / „ · master out“ / „“ (do nadpisu).</summary>
+        public string OutText => MasterOut ? " · master out" : DoubleOut ? " · double out" : "";
+
+        /// <summary>Otázka na nule: „double?“ / „double nebo triple?“</summary>
+        public string CloseQuestion => MasterOut ? "Zavřel na double nebo triple?" : "Zavřel na double?";
         public List<DartsVisit> Visits { get; set; } = new();
         public int? Winner { get; set; }
 
@@ -119,10 +128,10 @@ namespace Dezolati.Services
             if (Finished) return DartsResult.Invalid;
             if (points < 0 || points > 180 || Impossible.Contains(points)) return DartsResult.Invalid;
             var left = Remaining(Current) - points;
-            if (left == 0 && DoubleOut && closedOnDouble == null) return DartsResult.NeedsDouble;
+            if (left == 0 && StrictOut && closedOnDouble == null) return DartsResult.NeedsDouble;
 
             Snapshot();
-            var bust = left < 0 || (DoubleOut && left == 1) || (left == 0 && DoubleOut && closedOnDouble == false);
+            var bust = left < 0 || (StrictOut && left == 1) || (left == 0 && StrictOut && closedOnDouble == false);
             Visits.Add(new DartsVisit { Player = Current, Points = points, Bust = bust });
             if (!bust && left == 0)
             {
@@ -161,18 +170,39 @@ namespace Dezolati.Services
             return i < 0 ? 30 : i;
         }
 
-        /// <summary>Návrh zavření na max. 3 šipky (double out), null = nejde.</summary>
-        public static string? Checkout(int remaining, int dartsLeft = 3)
+        /// <summary>
+        /// Co ukázat u zbývajících bodů (od 180 níž): cesta k zavření („T20 T20 Bull“), nebo že se to třemi
+        /// šipkami zavřít nedá. null = víc než 180, nic se neukazuje.
+        /// </summary>
+        public static string? CheckoutHint(int remaining, bool doubleOut, bool masterOut = false)
         {
-            if (remaining < 2 || remaining > 170) return null;
+            if (remaining > 180 || remaining < 1) return null;
+            if ((doubleOut || masterOut) && remaining == 1) return "Na 1 se zavřít nedá – přehodíš.";
+            if (Checkout(remaining, 3, doubleOut, masterOut) is string route) return "Zavři: " + route;
+            return "Třemi šipkami se zavřít nedá – nahoď si míň.";
+        }
+
+        /// <summary>Návrh pro tuhle hru (podle pravidel zavření).</summary>
+        public string? CheckoutHintFor(int player) => CheckoutHint(Remaining(player), DoubleOut, MasterOut);
+
+        /// <summary>Návrh zavření na max. 3 šipky (double out = poslední do dvojitého pole), null = nejde.</summary>
+        public static string? Checkout(int remaining, int dartsLeft = 3, bool doubleOut = true, bool masterOut = false)
+        {
+            if (masterOut) doubleOut = false;
+            var strict = doubleOut || masterOut;
+            if (remaining < (strict ? 2 : 1) || remaining > (doubleOut ? 170 : 180)) return null;
             string? best = null;
             var bestCost = int.MaxValue;
-            var doubles = Darts.Where(d => d.Double).ToList();
+            // double out: poslední do doublu; master out: double i triple; bez pravidla zavírá cokoli
+            var doubles = doubleOut ? Darts.Where(d => d.Double).ToList()
+                : masterOut ? Darts.Where(d => d.Double || d.Name.StartsWith('T')).ToList()
+                : Darts.ToList();
             foreach (var fin in doubles)
             {
                 var rest = remaining - fin.Value;
                 if (rest < 0) continue;
-                var fr = DoubleRank(fin.Name);
+                // master out: radši končit doublem / bullem jako obvykle, triple jen když jinak nejde
+                var fr = doubleOut ? DoubleRank(fin.Name) : masterOut ? (fin.Double ? DoubleRank(fin.Name) : 40 + fin.Cost) : fin.Cost;   // bez double: zavřít čímkoli, co se líp trefí
                 if (rest == 0)
                 {
                     Consider(fin.Name, 1000 + fr);

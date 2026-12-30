@@ -1,0 +1,142 @@
+@namespace Dezolati.Web.Pages
+@page "/spolu"
+@inject NavigationManager Nav
+
+@* Kámoši ve stejné hospodě (Pages/Spolu v appce): kartičky s jejich dnešními čárkami. *@
+<BackBar To="@(Back ?? "")" />
+
+<div class="listek grow">
+    <div class="title" style="margin:0">@title</div>
+    <div class="small soft center">@sub</div>
+
+    <div class="stack-12 grow-1" style="overflow-y:auto; margin-top:10px">
+        @foreach (var (m, d) in cards)
+        {
+            <div class="mate-card" @onclick="() => Open(m)">
+                <div class="friend-row" style="min-height:0">
+                    <div class="heading grow-1 friend-name">@m.Nick</div>
+                    <span class="small soft">@Cz.Souhrn(d?.Pivo ?? 0, d?.Vino ?? 0, d?.Panaky ?? 0, d?.Michacky ?? 0)</span>
+                </div>
+                @foreach (var (emoji, count, kind) in Kinds(d).Where(k => k.Count > 0))
+                {
+                    var th = TallyScene.HeightFor(count, CarkyWidth);
+                    <div class="mate-tally">
+                        <span>@emoji</span>
+                        <svg class="carky-svg" width="@F(CarkyWidth)" height="@F(th)" viewBox="0 0 @F(CarkyWidth) @F(th)" aria-hidden="true">
+                            @((MarkupString)SceneKit.ToSvg(TallyScene.Build(count, CarkyWidth, m.PubDayNow, kind)))
+                        </svg>
+                    </div>
+                }
+                @if (d == null)
+                {
+                    <div class="small soft">(lístek se nepodařilo načíst)</div>
+                }
+                <div class="small soft">@(m.PubTally == null && d != null ? "za celý den · " : "")@(m.SessionStartedAt is DateTime s ? $"pije od {s.ToLocalTime():H:mm} · " : "")naposledy @m.LastDrinkAt.ToLocalTime().ToString("H:mm")</div>
+            </div>
+        }
+        @if (visited.Count > 0)
+        {
+            @* kdo tu dnes byl a už sedí jinde / odešel *@
+            <div class="small soft">Dnes tu byli i: @string.Join(", ", visited)</div>
+        }
+    </div>
+
+    @if (cards.Count > 0)
+    {
+        var n = Uncheered().Count;
+        <PencilButton Text="@(n == 0 ? "Všem připito ✔" : cards.Count == 1 ? "Připít 🍻" : "Připít všem 🍻")" Variant="PencilVariant.Primary"
+                      Disabled="@(busy || n == 0)" OnClick="CheerAll" />
+    }
+</div>
+
+@code {
+    // z Kámošů: konkrétní hospoda (nemusím v ní sedět); z lístku bez parametru = kde sedím já
+    [SupplyParameterFromQuery] public string? Pub { get; set; }
+    [SupplyParameterFromQuery] public string? Name { get; set; }
+    [SupplyParameterFromQuery] public string? Back { get; set; }
+    private string title = "Hospoda";
+    private string sub = "Koukám, kdo tu je…";
+    private List<(DrinkingFriend Mate, DailyDrinksModel? Daily)> cards = new();
+    private bool busy;
+    private List<string> visited = new();
+
+    private const double CarkyWidth = 240;
+    private static string F(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static (string Emoji, int Count, int Kind)[] Kinds(DailyDrinksModel? d) => new[]
+    {
+        ("🍺", d?.Pivo ?? 0, 0), ("🍷", d?.Vino ?? 0, 1), ("🥃", d?.Panaky ?? 0, 2), ("🍹", d?.Michacky ?? 0, 3)
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthSession.Uid == null)
+        {
+            Nav.NavigateTo("prihlaseni", replace: true);
+            return;
+        }
+        await UserSession.EnsureReadyAsync();
+        var my = PubMates.MyPub();
+        var id = string.IsNullOrEmpty(Pub) ? my?.Id : Pub;
+        var withMe = id != null && id == my?.Id;
+        title = !string.IsNullOrEmpty(Pub) ? Name ?? "Hospoda" : my?.Name ?? "Hospoda";
+        if (id == null)
+        {
+            sub = "Teď nesedíš v žádné hospodě.";
+            return;
+        }
+        List<DrinkingFriend> mates;
+        try
+        {
+            mates = await PubMates.AtAsync(id, force: true);
+        }
+        catch (Exception ex)
+        {
+            sub = Net.IsNetworkError(ex) ? "Bez signálu nevím, kdo tu sedí." : "Nepodařilo se načíst: " + ex.Message;
+            return;
+        }
+        // „Dnes tu byli i …“ (kámoši, kteří tu dnes pili a teď tu nesedí) – na pozadí
+        var here = mates.Select(m => m.Uid).ToList();
+        _ = InvokeAsync(async () =>
+        {
+            try { visited = await PubMates.VisitedTodayAsync(id, here); StateHasChanged(); } catch { }
+        });
+        if (mates.Count == 0)
+        {
+            sub = withMe ? "Teď tu s tebou nikdo z kámošů nesedí." : "Teď tu nikdo z kámošů nesedí.";
+            return;
+        }
+        sub = $"dnes tu {(withMe ? "s tebou " : "")}sedí {Cz.Plural(mates.Count, "kámoš", "kámoši", "kámošů")}";
+        var daily = await Task.WhenAll(mates.Select(async m =>
+        {
+            if (m.PubTally is { } t) return new DailyDrinksModel { Pivo = t.Pivo, Vino = t.Vino, Panaky = t.Panaky, Michacky = t.Michacky };
+            try { return await PubMates.DailyOfAsync(m, force: true); }
+            catch { return null; }
+        }));
+        cards = mates.Select((m, i) => (m, daily[i])).ToList();
+    }
+
+    private List<DrinkingFriend> Uncheered() =>
+        cards.Select(c => c.Mate).Where(m => m.SessionId is string s && !Cheers.Reacted(s)).ToList();
+
+    private async Task CheerAll()
+    {
+        busy = true;
+        try
+        {
+            foreach (var m in Uncheered())
+                await Cheers.SendAsync(m.Uid, m.SessionId!, Cheers.Emojis.Contains(m.Emoji) ? m.Emoji : "🍺");   // tím, co pije
+        }
+        catch (Exception ex)
+        {
+            await Note.AlertAsync("Nepovedlo se", Net.IsNetworkError(ex) ? "Bez signálu se připít nedá." : ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Open(DrinkingFriend m) =>
+        Nav.NavigateTo($"statistiky/{Uri.EscapeDataString(m.Uid)}?nick={Uri.EscapeDataString(m.Nick)}");
+}

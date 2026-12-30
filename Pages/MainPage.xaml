@@ -56,9 +56,9 @@
 
         <!-- Lístek -->
         <Border x:Name="ListekBorder" Grid.Row="1" Style="{StaticResource Listek}" Margin="16,0,16,12">
-            <Grid RowDefinitions="Auto, Auto, Auto, *">
+            <Grid RowDefinitions="Auto, Auto, *">
                 <!-- mokrá kolečka od piv a vín (pod vším ostatním, ťuknutí propouští) -->
-                <GraphicsView x:Name="RingsView" Grid.RowSpan="4" InputTransparent="True" />
+                <GraphicsView x:Name="RingsView" Grid.RowSpan="3" InputTransparent="True" />
                 <VerticalStackLayout Grid.Row="0" Spacing="0">
                     <Label Text="Dezoláti!" Style="{StaticResource Title}" />
                     <!-- cedulka eventu (Advent 2/4, Silvestr · do půlnoci …) -->
@@ -77,7 +77,28 @@
                     </Border>
                 </VerticalStackLayout>
 
-                <!-- ťuknutí: ruční oprava místa („📍 …“), platí do 50 m -->
+                <!-- hospoda vlevo nahoře: kolik kámošů se mnou teď sedí (bez nich schovaná); ťuk = jejich lístky -->
+                <Grid x:Name="MatesButton" Grid.Row="0" IsVisible="False" WidthRequest="82" HeightRequest="76"
+                      HorizontalOptions="Start" VerticalOptions="Start" Margin="4,0,0,0">
+                    <Grid.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnMatesTapped" />
+                    </Grid.GestureRecognizers>
+                    <Grid Rotation="-9" WidthRequest="75" HeightRequest="70" HorizontalOptions="Start" VerticalOptions="End" InputTransparent="True">
+                        <GraphicsView x:Name="PubIconView" />
+                        <Label Text="HOSPODA" FontFamily="Caveat" FontSize="10" Padding="0" TextColor="{StaticResource Ink}"
+                               HorizontalOptions="Start" VerticalOptions="Start" WidthRequest="32" HeightRequest="13"
+                               Margin="17.3,20.6,0,0" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Grid>
+                    <!-- číslo v kolečku: OpenSans, Caveat má posunuté účaří a v kolečku by „plavalo“ -->
+                    <Border BackgroundColor="{StaticResource Pencil}" StrokeThickness="0" StrokeShape="Ellipse"
+                            WidthRequest="24" HeightRequest="24" HorizontalOptions="End" VerticalOptions="Start" InputTransparent="True">
+                        <Label x:Name="MatesCountLabel" TextColor="#F5F5DC" FontFamily="OpenSansSemibold" FontSize="13" Padding="0"
+                               HorizontalOptions="Center" VerticalOptions="Center"
+                               HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Border>
+                </Grid>
+
+                <!-- kde sedím · promile · kdy střízlivý; ťuknutí: ruční oprava místa („📍 …“), platí do 50 m -->
                 <Label x:Name="SouhrnLabel"
                        Grid.Row="1"
                        Text="Načítám lístek…"
@@ -88,64 +109,68 @@
                     </Label.GestureRecognizers>
                 </Label>
 
-                <!-- orientační promile – malým písmem, není to hlavní informace -->
-                <Label x:Name="PromileLabel"
-                       Grid.Row="2"
-                       Style="{StaticResource Small}"
-                       TextColor="{StaticResource InkSoft}"
-                       HorizontalTextAlignment="Center"
-                       IsVisible="False" />
-
-                <!-- mezery mezi řádky se dopočítají podle místa (MainPage.FitRows) -->
-                <ScrollView x:Name="RowsScroll" Grid.Row="3" Margin="0,4,0,0" SizeChanged="OnRowsSizeChanged">
-                    <VerticalStackLayout x:Name="RowsStack" Spacing="0">
-                        <Label Text="Pívo:" Style="{StaticResource Heading}" Margin="0,0,0,-3">
-                            <Label.GestureRecognizers>
+                <!-- název vlevo, čárky vedle (všechny od stejné svislice); mezery mezi řádky podle místa (MainPage.FitRows) -->
+                <ScrollView x:Name="RowsScroll" Grid.Row="2" Margin="0,4,0,0" SizeChanged="OnRowsSizeChanged">
+                    <Grid x:Name="RowsStack" ColumnDefinitions="Auto, *" RowDefinitions="Auto, Auto, Auto, Auto, Auto" ColumnSpacing="14">
+                        <HorizontalStackLayout x:Name="PivoHeader" Grid.Row="0" Spacing="6" VerticalOptions="Start">
+                            <HorizontalStackLayout.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Pivo" />
-                            </Label.GestureRecognizers>
-                        </Label>
-                        <GraphicsView x:Name="Pivo" Margin="5,0,5,2" HeightRequest="30">
+                            </HorizontalStackLayout.GestureRecognizers>
+                            <Label Text="Pívo&#160;&#160;" Style="{StaticResource Heading}" />
+                            <Label x:Name="PivoCount" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" Padding="2,0,12,0" Margin="0,0,4,3" />
+                        </HorizontalStackLayout>
+                        <GraphicsView x:Name="Pivo" Grid.Row="0" Grid.Column="1" Margin="0,4,5,2" HeightRequest="30" VerticalOptions="Start">
                             <GraphicsView.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Pivo" />
                             </GraphicsView.GestureRecognizers>
                         </GraphicsView>
 
-                        <Label x:Name="VinoHeader" Text="Víno:" Style="{StaticResource Heading}" Margin="0,0,0,-3">
-                            <Label.GestureRecognizers>
+                        <HorizontalStackLayout x:Name="VinoHeader" Grid.Row="1" Spacing="6" VerticalOptions="Start">
+                            <HorizontalStackLayout.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Vino" />
-                            </Label.GestureRecognizers>
-                        </Label>
-                        <GraphicsView x:Name="Vino" Margin="5,0,5,2" HeightRequest="30">
+                            </HorizontalStackLayout.GestureRecognizers>
+                            <Label Text="Víno&#160;&#160;" Style="{StaticResource Heading}" />
+                            <Label x:Name="VinoCount" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" Padding="2,0,12,0" Margin="0,0,4,3" />
+                        </HorizontalStackLayout>
+                        <GraphicsView x:Name="Vino" Grid.Row="1" Grid.Column="1" Margin="0,4,5,2" HeightRequest="30" VerticalOptions="Start">
                             <GraphicsView.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Vino" />
                             </GraphicsView.GestureRecognizers>
                         </GraphicsView>
 
-                        <Label x:Name="PanakyHeader" Text="Panáky:" Style="{StaticResource Heading}" Margin="0,0,0,-3">
-                            <Label.GestureRecognizers>
+                        <HorizontalStackLayout x:Name="PanakyHeader" Grid.Row="2" Spacing="6" VerticalOptions="Start">
+                            <HorizontalStackLayout.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Panaky" />
-                            </Label.GestureRecognizers>
-                        </Label>
-                        <GraphicsView x:Name="Panaky" Margin="5,0,5,2" HeightRequest="30">
+                            </HorizontalStackLayout.GestureRecognizers>
+                            <Label Text="Panáky&#160;&#160;" Style="{StaticResource Heading}" />
+                            <Label x:Name="PanakyCount" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" Padding="2,0,12,0" Margin="0,0,4,3" />
+                        </HorizontalStackLayout>
+                        <GraphicsView x:Name="Panaky" Grid.Row="2" Grid.Column="1" Margin="0,4,5,2" HeightRequest="30" VerticalOptions="Start">
                             <GraphicsView.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Panaky" />
                             </GraphicsView.GestureRecognizers>
                         </GraphicsView>
 
-                        <Label x:Name="MichackyHeader" Text="Míchačky:" Style="{StaticResource Heading}" Margin="0,0,0,-3">
-                            <Label.GestureRecognizers>
+                        <HorizontalStackLayout x:Name="MichackyHeader" Grid.Row="3" Spacing="6" VerticalOptions="Start">
+                            <HorizontalStackLayout.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Michacky" />
-                            </Label.GestureRecognizers>
-                        </Label>
-                        <GraphicsView x:Name="Michacky" Margin="5,0,5,2" HeightRequest="30">
+                            </HorizontalStackLayout.GestureRecognizers>
+                            <Label Text="Míchačky&#160;&#160;" Style="{StaticResource Heading}" />
+                            <Label x:Name="MichackyCount" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" Padding="2,0,12,0" Margin="0,0,4,3" />
+                        </HorizontalStackLayout>
+                        <GraphicsView x:Name="Michacky" Grid.Row="3" Grid.Column="1" Margin="0,4,5,2" HeightRequest="30" VerticalOptions="Start">
                             <GraphicsView.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="Michacky" />
                             </GraphicsView.GestureRecognizers>
                         </GraphicsView>
 
-                        <Label x:Name="RowsHint" Text="(ťukni na řádek – připíšeš nebo škrtneš čárku)" Style="{StaticResource Small}" HorizontalTextAlignment="Center"
-                               TextColor="{StaticResource InkSoft}" HorizontalOptions="Center" Margin="0,12,0,0" />
-                    </VerticalStackLayout>
+                        <VerticalStackLayout x:Name="RowsHint" Grid.Row="4" Grid.ColumnSpan="2" Spacing="0" Margin="0,12,0,0" HorizontalOptions="Center">
+                            <!-- „poslední zápis před 20 min“ – posouvá se každou minutu -->
+                            <Label x:Name="LastDrinkLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" IsVisible="False" />
+                            <Label Text="(ťukni na řádek – připíšeš nebo škrtneš čárku)" Style="{StaticResource Small}" HorizontalTextAlignment="Center"
+                                   TextColor="{StaticResource InkSoft}" HorizontalOptions="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
                 </ScrollView>
             </Grid>
         </Border>

@@ -21,6 +21,8 @@
                     <Label x:Name="NowLabel" Style="{StaticResource Heading}" HorizontalTextAlignment="Center" IsVisible="False" />
                     <!-- promile kámoše (odhad z jeho posledního zápisu) -->
                     <Label x:Name="PromileLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" IsVisible="False" />
+                    <!-- společné večery (Nejlepší přátelé) -->
+                    <Label x:Name="TogetherLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" IsVisible="False" />
                     <ActivityIndicator x:Name="Busy" IsRunning="False" IsVisible="False" Color="{StaticResource Pencil}" />
 
                     <Grid x:Name="SummaryGrid" ColumnDefinitions="Auto, *" ColumnSpacing="12" RowSpacing="6" />

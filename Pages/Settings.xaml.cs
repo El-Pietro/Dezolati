@@ -23,7 +23,7 @@ public partial class Settings : ContentPage
     {
         base.OnAppearing();
         VersionLabel.Text = $"Dezoláti {AppUpdater.CurrentVersionText}";
-        UsageButton.IsVisible = OsmButton.IsVisible = UsageService.IsAdmin;
+        UsageButton.IsVisible = OsmButton.IsVisible = TogetherButton.IsVisible = UsageService.IsAdmin;
         ShowEventSettings();
         LoadLocalSettings();
         await LoadUserData();
@@ -151,7 +151,8 @@ public partial class Settings : ContentPage
 
         SetChip(NotifyOn, notifyFriends);
         SetChip(NotifyOff, !notifyFriends);
-        SetChip(DetectOn, detectPub);
+        SetChip(DetectOn, detectPub && !PlaceOverride.ManualMode);
+        SetChip(DetectManual, detectPub && PlaceOverride.ManualMode);
         SetChip(DetectOff, !detectPub);
         SetChip(ShareWhere, shareLevel == 2);
         SetChip(ShareYes, shareLevel == 1);
@@ -180,7 +181,8 @@ public partial class Settings : ContentPage
             "notify" => ("Oznámení od kámošů",
                 "Žádosti o přátelství, kámoš si dal první drink, připil si s tebou nebo tě zve do hospody."),
             "detect" => ("Poznávat hospodu",
-                "Při zápisu se podívá, jestli jsi do 60 m od hospody (nebo doma). Uvidíš to na lístku a ve statistikách „kde nejčastěji piješ“ – ty vidí i kámoši. Poloha se nikam neukládá."),
+                "Při zápisu se podívá, jestli jsi do 60 m od hospody (nebo doma). Uvidíš to na lístku a ve statistikách „kde nejčastěji piješ“ – ty vidí i kámoši. Poloha se nikam neukládá.\n\n" +
+                "Ručně – když ti v hospodě lítá poloha: appka podle GPS místo neurčuje. Ťukni na lístku na „📍“ a vyber hospodu (i na mapě). Platí celý večer."),
             "share" => ("Hlásit kámošům",
                 "Při prvním drinku po 3h pauze přijde kámošům oznámení a uvidí tě v Kámoších.\n\n" +
                 "I kde – „X si právě dal pivo – U Peťky“ / „… doma“ / „… venku“ a uvidí tě i na mapě (i doma).\n" +
@@ -301,12 +303,15 @@ public partial class Settings : ContentPage
     /// <summary>Poznávání hospody – jen v telefonu. Vypnutí vypne i hlášení kámošům.</summary>
     private async void OnDetectClicked(object sender, EventArgs e)
     {
-        var on = ((PencilButton)sender).CommandParameter as string == "1";
-        if (on == detectPub) return;
-        if (on && !await EnsureLocationAsync()) return;
+        var p = ((PencilButton)sender).CommandParameter as string;
+        var on = p != "0";
+        var manual = p == "m";
+        if (on == detectPub && manual == PlaceOverride.ManualMode) return;
+        if (on && !manual && !await EnsureLocationAsync()) return;   // ručně polohu nepotřebuje
 
         detectPub = on;
         PushService.DetectPub = on;
+        PlaceOverride.ManualMode = manual;
         if (!on && shareLevel == 2)
         {
             shareLevel = 1;   // bez poznávání hospody jde hlásit jen „že piju“
@@ -347,6 +352,19 @@ public partial class Settings : ContentPage
         await Listek.AlertAsync(this, "Bez polohy to nejde",
             "Povol appce polohu (jen při používání), jinak nepoznám, ve které hospodě sedíš.");
         return false;
+    }
+
+    private async void OnTogetherClicked(object sender, EventArgs e)
+    {
+        if (!await Listek.ConfirmAsync(this, "Společné večery", "Projde všechny zápisy v hospodách a dopočítá, kdo s kým pil. Co už je spočítané, přeskočí.", "Dopočítat"))
+            return;
+        string msg;
+        using (Listek.ShowBusy(this, "Společné večery", "Počítám…"))
+        {
+            try { msg = await Together.BackfillAsync(); }
+            catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+        }
+        await Listek.AlertAsync(this, "Společné večery", msg);
     }
 
     private async void OnUsageClicked(object sender, EventArgs e) =>

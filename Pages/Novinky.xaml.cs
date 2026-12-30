@@ -87,6 +87,9 @@ public partial class Novinky : ContentPage, IQueryAttributable
     private static Style? AppStyle(string key) =>
         Application.Current?.Resources.TryGetValue(key, out var s) == true ? s as Style : null;
 
+    private async void OnTutorialClicked(object? sender, EventArgs e) =>
+        await TutorialView.ShowAsync(this, Tutorial.Latest().Steps);
+
     private void OnZpetClicked(object sender, EventArgs e) => OnBackButtonPressed();
 
     protected override bool OnBackButtonPressed()

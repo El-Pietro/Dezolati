@@ -178,9 +178,52 @@ function whatDrank(d) {
 
 const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
 
+// ---------------- počítadlo „co vypil v téhle hospodě“ ----------------
+//
+// Users/{uid}.Tally* = dnešní kousky v hospodě, kde naposledy zapisoval (kámoši ho čtou spolu s CurrentPub*,
+// cizí Drinks číst nesmí). Jiná hospoda / nový den → od nuly; škrtnutí ubere; doma, venku nebo nehlásí → smazat.
+// Dodatečný zápis do staršího dne počítadlo nemění.
+
+const TALLY_FIELDS = ["TallyPubId", "TallyDay", "TallyPivo", "TallyVino", "TallyPanaky", "TallyMichacky"];
+
+async function updatePubTally(d) {
+  const add = {
+    Pivo: Number(d.Pivo) || 0, Vino: Number(d.Vino) || 0,
+    Panaky: Number(d.Panaky) || 0, Michacky: Number(d.Michacky) || 0,
+  };
+  if (!add.Pivo && !add.Vino && !add.Panaky && !add.Michacky) return;
+  if (typeof d.Day !== "string") return;
+  const ref = db.doc(`Users/${d.UserId}`);
+  await db.runTransaction(async (tx) => {
+    const u = await tx.get(ref);
+    const day = u.get("TallyDay");
+    const pub = u.get("TallyPubId");
+    if (typeof day === "string" && d.Day < day) return;          // dodatečný zápis do minulosti
+    const sameDay = day === d.Day;
+    if (d.Correction) {
+      if (!sameDay || !pub) return;                               // škrtnutí jen z dnešní hospody
+      const upd = {};
+      for (const k of Object.keys(add)) upd["Tally" + k] = Math.max(0, (Number(u.get("Tally" + k)) || 0) + add[k]);
+      tx.set(ref, upd, { merge: true });
+      return;
+    }
+    if (!d.PubId || d.SharePub !== true) {
+      if (pub || day) tx.set(ref, Object.fromEntries(TALLY_FIELDS.map((f) => [f, FieldValue.delete()])), { merge: true });
+      return;
+    }
+    const keep = sameDay && pub === d.PubId;
+    const upd = { TallyPubId: d.PubId, TallyDay: d.Day };
+    for (const k of Object.keys(add)) upd["Tally" + k] = Math.max(0, (keep ? Number(u.get("Tally" + k)) || 0 : 0) + add[k]);
+    tx.set(ref, upd, { merge: true });
+  });
+}
+
 exports.atThePub = onDocumentCreated("Drinks/{id}", async (event) => {
   const d = event.data?.data();
-  if (!d || d.Correction || !d.UserId) return;
+  if (!d || !d.UserId) return;
+  try { await updatePubTally(d); } catch (e) { console.error("pubTally", e); }
+  if (d.Correction) return;
+  try { await trackTogether(d); } catch (e) { console.error("together", e); }
   const total = (Number(d.Pivo) || 0) + (Number(d.Vino) || 0) + (Number(d.Panaky) || 0) + (Number(d.Michacky) || 0);
   if (total <= 0) return;
 
@@ -872,6 +915,183 @@ exports.inviteAction = onCall(async (request) => {
 });
 
 // ---------------- eventy (Vánoce 2026): trhy a odznaky – viz vanoce.js ----------------
+
+// ---------------- společné večery (Nejlepší přátelé) ----------------
+//
+// Společný večer = hospodský den, kdy dva kámoši pili ve stejné hospodě, nebo mimo hospodu (doma, venku, trhy)
+// do 150 m od sebe. Jen když oba sdílí místo (SharePub). Server si vede:
+//   UserDays/{uid}_{den}       Pubs: [id], Points: [{Lat, Lon}] – kde dnes pil (jen server)
+//   TogetherDays/{a}_{b}_{den} značka „tenhle den už započítán“ (jen server)
+//   Together/{uid}             Counts: {kámoš: počet}, Last: {kámoš: den} – čte jen majitel
+// Kámoše prohledává jen při prvním zápisu na novém místě dne.
+
+const TOGETHER_M = 150;
+
+function distM(a, b) {
+  const R = 6371000, toRad = (x) => (x * Math.PI) / 180;
+  const dLat = toRad(b.Lat - a.Lat), dLon = toRad(b.Lon - a.Lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.Lat)) * Math.cos(toRad(b.Lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+async function trackTogether(d) {
+  if (d.SharePub !== true || typeof d.Day !== "string" || !d.UserId) return;
+  const total = (Number(d.Pivo) || 0) + (Number(d.Vino) || 0) + (Number(d.Panaky) || 0) + (Number(d.Michacky) || 0);
+  if (total <= 0) return;
+
+  // místo: hospoda, jinak poloha z profilu (appka ji zapisuje ve stejné dávce jako tenhle drink)
+  let place = null;
+  if (d.PubId) place = { Pub: d.PubId };
+  else {
+    const u = await db.doc(`Users/${d.UserId}`).get();
+    const lat = u.get("CurrentPubLat"), lon = u.get("CurrentPubLon");
+    if (typeof lat === "number" && typeof lon === "number") place = { Lat: Math.round(lat * 1e5) / 1e5, Lon: Math.round(lon * 1e5) / 1e5 };
+  }
+  if (!place) return;
+
+  const dayRef = db.doc(`UserDays/${d.UserId}_${d.Day}`);
+  let isNew = false;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(dayRef);
+    const pubs = s.exists ? s.get("Pubs") || [] : [];
+    const pts = s.exists ? s.get("Points") || [] : [];
+    if (place.Pub ? pubs.includes(place.Pub) : pts.some((p) => distM(p, place) < 60)) return;
+    isNew = true;
+    tx.set(dayRef, {
+      UserId: d.UserId, Day: d.Day,
+      Pubs: place.Pub ? [...pubs, place.Pub] : pubs,
+      Points: place.Pub ? pts : [...pts, place],
+    });
+  });
+  if (!isNew) return;
+
+  const friends = await friendsOf(d.UserId);
+  if (friends.length === 0) return;
+  const docs = await db.getAll(...friends.map((f) => db.doc(`UserDays/${f}_${d.Day}`)));
+  for (const s of docs) {
+    if (!s.exists) continue;
+    const hit = place.Pub
+      ? (s.get("Pubs") || []).includes(place.Pub)
+      : (s.get("Points") || []).some((p) => distM(p, place) <= TOGETHER_M);
+    if (hit) await addTogether(d.UserId, s.get("UserId"), d.Day);
+  }
+}
+
+/** Jednou za den na dvojici: +1 oběma. */
+async function addTogether(a, b, day) {
+  if (!a || !b || a === b) return;
+  const marker = db.doc(`TogetherDays/${[a, b].sort().join("_")}_${day}`);
+  try {
+    await marker.create({ At: FieldValue.serverTimestamp() });
+  } catch (e) {
+    if (e.code === 6 || e.code === "already-exists") return;   // tenhle den už započítán
+    throw e;
+  }
+  const batch = db.batch();
+  batch.set(db.doc(`Together/${a}`), { Counts: { [b]: FieldValue.increment(1) }, Last: { [b]: day } }, { merge: true });
+  batch.set(db.doc(`Together/${b}`), { Counts: { [a]: FieldValue.increment(1) }, Last: { [a]: day } }, { merge: true });
+  await batch.commit();
+}
+
+/**
+ * „Dnes tu byli i …“ (detail hospody): kteří moji kámoši dnes pili v téhle hospodě (UserDays, jen sdílené zápisy).
+ * Kdo má pro mě tajný režim (MaskFor), se nevrací. Čtení: kámoši + jejich UserDays dne + profily trefených.
+ */
+exports.pubToday = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Nejdřív se přihlas.");
+  const pubId = String(request.data?.pubId || "");
+  const day = String(request.data?.day || "");
+  if (!pubId || pubId.length > 200 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpsError("invalid-argument", "Chybí hospoda nebo den.");
+  const friends = await friendsOf(uid);
+  if (friends.length === 0) return { uids: [] };
+  const days = await db.getAll(...friends.map((f) => db.doc(`UserDays/${f}_${day}`)));
+  const hit = days.filter((s) => s.exists && (s.get("Pubs") || []).includes(pubId)).map((s) => s.get("UserId"));
+  if (hit.length === 0) return { uids: [] };
+  const users = await db.getAll(...hit.map((u) => db.doc(`Users/${u}`)));
+  return { uids: users.filter((u) => !(u.get("MaskFor") || []).includes(uid)).map((u) => u.id) };
+});
+
+/**
+ * Jednorázový dopočet společných večerů z dosavadních zápisů (jen hospody – starší zápisy polohu nemají).
+ * Pustí jen správce (Nastavení). Co už je započítané (TogetherDays), přeskočí → jde pustit i víckrát.
+ */
+exports.togetherBackfill = onCall({ timeoutSeconds: 300, memory: "512MiB" }, async (request) => {
+  const admin = ADMIN_UID.value();
+  if (!request.auth || !admin || request.auth.uid !== admin) throw new HttpsError("permission-denied", "Jen správce.");
+
+  // den|hospoda → kdo tam pil (jen sdílené zápisy)
+  const byPubDay = new Map();
+  const drinks = await db.collection("Drinks").where("SharePub", "==", true).get();
+  for (const s of drinks.docs) {
+    const d = s.data();
+    if (d.Correction || !d.PubId || !d.UserId || typeof d.Day !== "string") continue;
+    const total = (Number(d.Pivo) || 0) + (Number(d.Vino) || 0) + (Number(d.Panaky) || 0) + (Number(d.Michacky) || 0);
+    if (total <= 0) continue;
+    const key = `${d.Day}|${d.PubId}`;
+    if (!byPubDay.has(key)) byPubDay.set(key, new Set());
+    byPubDay.get(key).add(d.UserId);
+  }
+
+  const friendSnap = await db.collection("Friends").where("Status", "==", "Accepted").get();
+  const pairs = new Set(friendSnap.docs.map((f) => [f.get("UserId"), f.get("FriendId")].sort().join("_")));
+
+  const markers = new Set();
+  for (const [key, set] of byPubDay) {
+    const day = key.split("|")[0];
+    const uids = [...set].sort();
+    for (let i = 0; i < uids.length; i++)
+      for (let j = i + 1; j < uids.length; j++) {
+        const pk = `${uids[i]}_${uids[j]}`;
+        if (pairs.has(pk)) markers.add(`${pk}_${day}`);
+      }
+  }
+
+  const inc = new Map();   // uid → Map(kámoš → {n, last})
+  const add = (a, b, day) => {
+    if (!inc.has(a)) inc.set(a, new Map());
+    const m = inc.get(a);
+    const cur = m.get(b) || { n: 0, last: "" };
+    m.set(b, { n: cur.n + 1, last: day > cur.last ? day : cur.last });
+  };
+  const ids = [...markers];
+  let added = 0;
+  for (let i = 0; i < ids.length; i += 300) {
+    const chunk = ids.slice(i, i + 300);
+    const snaps = await db.getAll(...chunk.map((id) => db.doc(`TogetherDays/${id}`)));
+    const batch = db.batch();
+    snaps.forEach((s, k) => {
+      if (s.exists) return;
+      const id = chunk[k];
+      const day = id.slice(-10);
+      const [a, b] = id.slice(0, -11).split("_");
+      batch.create(db.doc(`TogetherDays/${id}`), { At: FieldValue.serverTimestamp(), Backfill: true });
+      add(a, b, day);
+      add(b, a, day);
+      added++;
+    });
+    await batch.commit();
+  }
+
+  const uids = [...inc.keys()];
+  for (let i = 0; i < uids.length; i += 200) {
+    const chunk = uids.slice(i, i + 200);
+    const existing = await db.getAll(...chunk.map((u) => db.doc(`Together/${u}`)));
+    const batch = db.batch();
+    chunk.forEach((u, k) => {
+      const lastNow = existing[k].exists ? existing[k].get("Last") || {} : {};
+      const counts = {}, last = {};
+      for (const [f, v] of inc.get(u)) {
+        counts[f] = FieldValue.increment(v.n);
+        last[f] = (lastNow[f] || "") > v.last ? lastNow[f] : v.last;
+      }
+      batch.set(db.doc(`Together/${u}`), { Counts: counts, Last: last }, { merge: true });
+    });
+    await batch.commit();
+  }
+  logger.info(`togetherBackfill: ${drinks.size} zápisů, ${added} nových společných večerů`);
+  return { drinks: drinks.size, added };
+});
 
 const vanoce = require("./vanoce")({ db, notifyData, friendsOf, ADMIN_UID });
 for (const [name, fn] of Object.entries(vanoce)) if (!name.startsWith("_")) exports[name] = fn;

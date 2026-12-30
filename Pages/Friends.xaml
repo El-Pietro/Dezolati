@@ -45,6 +45,12 @@
                 <!-- Seznam přátel: kdo pije, je nahoře s emoji a místem; ťuk na jméno = statistiky -->
                 <ScrollView Grid.Row="4">
                     <VerticalStackLayout Spacing="2">
+                        <!-- nejlepší přátelé: s kým nejvíc společných večerů (ťuk = celé pořadí) -->
+                        <Label x:Name="BestLabel" IsVisible="False" Style="{StaticResource Small}" Margin="0,0,0,6">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnBestTapped" />
+                            </Label.GestureRecognizers>
+                        </Label>
                         <!-- pozvánky do hospody (odznak na lístku počítá i ty, co čekají na odpověď) -->
                         <controls:PencilButton x:Name="InvitesButton" Text="Pozvánky do hospody" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"

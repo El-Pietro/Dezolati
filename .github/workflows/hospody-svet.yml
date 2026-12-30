@@ -1,0 +1,185 @@
+# Katalogy hospod v zahraničí – jen tam, kde někdo z appky je.
+# Appka mimo ČR zapíše do Firestore CatalogWanted/{zaokrouhlená poloha} (Lat, Lon, At; čte kdokoli, nic osobního).
+# Každou hodinu: najde nejmenší oblast Geofabriku pro každé přání z posledních 7 dní, a když její katalog chybí
+# nebo je starší než týden, postaví ho (stejně jako hospody.yml pro ČR) a nahraje k vydání „katalog“
+# jako hospody-<oblast>.csv.gz + index katalog.json. Oblasti, kde týden nikdo nebyl, se neobnovují.
+# Po nové oblasti pustí i web.yml (web má katalogy u sebe v data/).
+# Ručně: GitHub → Actions → Katalog hospod – zahraničí → Run workflow.
+# Data © přispěvatelé OpenStreetMap (ODbL).
+name: Katalog hospod – zahraničí
+
+on:
+  schedule:
+    - cron: '41 * * * *'   # každou hodinu
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: katalog-zahranici
+  cancel-in-progress: false
+
+jobs:
+  zeme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Co je potřeba postavit
+        run: |
+          gh release download katalog -p katalog.json --clobber 2>/dev/null || echo '{"regions": []}' > katalog.json
+          python3 - <<'PY'
+          import json, urllib.request, datetime, sys
+          now = datetime.datetime.now(datetime.timezone.utc)
+
+          # přání z appky (posledních 7 dní)
+          base = "https://firestore.googleapis.com/v1/projects/dezolati/databases/(default)/documents/CatalogWanted?pageSize=300"
+          wishes, token = [], None
+          while True:
+              url = base + (f"&pageToken={token}" if token else "")
+              with urllib.request.urlopen(url, timeout=60) as r:
+                  data = json.load(r)
+              for d in data.get("documents", []):
+                  f = d.get("fields", {})
+                  try:
+                      at = datetime.datetime.fromisoformat(f["At"]["timestampValue"].replace("Z", "+00:00"))
+                      lat = float(f["Lat"].get("doubleValue", f["Lat"].get("integerValue")))
+                      lon = float(f["Lon"].get("doubleValue", f["Lon"].get("integerValue")))
+                  except Exception:
+                      continue
+                  if now - at < datetime.timedelta(days=7):
+                      wishes.append((lat, lon))
+              token = data.get("nextPageToken")
+              if not token:
+                  break
+          print(f"Přání za týden: {len(wishes)}")
+          open("todo.tsv", "w").close()
+          if not wishes:
+              sys.exit(0)
+
+          # oblasti Geofabriku (s hranicemi) → nejmenší, do které přání padne; ČR má vlastní katalog
+          import subprocess
+          subprocess.run([sys.executable, "-m", "pip", "install", "-q", "shapely"], check=True)
+          from shapely.geometry import shape, Point
+          with urllib.request.urlopen("https://download.geofabrik.de/index-v1.json", timeout=120) as r:
+              index = json.load(r)
+          regions = []
+          for ft in index["features"]:
+              p = ft["properties"]
+              if not p.get("parent") or "pbf" not in p.get("urls", {}) or p["id"] == "czech-republic" or not ft.get("geometry"):
+                  continue
+              regions.append((p["id"], p.get("name", p["id"]), p["urls"]["pbf"], shape(ft["geometry"])))
+
+          need = {}
+          for lat, lon in wishes:
+              pt = Point(lon, lat)
+              hits = [r for r in regions if r[3].contains(pt)]
+              if not hits:
+                  continue
+              rid, name, pbf, geom = min(hits, key=lambda r: r[3].area)
+              need[rid] = (name, pbf, geom.bounds)
+
+          have = {r["id"]: r for r in json.load(open("katalog.json"))["regions"]}
+          todo = []
+          for rid, (name, pbf, b) in need.items():
+              old = have.get(rid)
+              if old:
+                  age = now - datetime.datetime.fromisoformat(old["updated"].replace("Z", "+00:00"))
+                  if age < datetime.timedelta(days=7):
+                      continue
+              todo.append((0 if not old else 1, rid, name, pbf, b))
+          todo.sort()   # nejdřív oblasti, které ještě nemají nic
+          with open("todo.tsv", "w") as f:
+              for _, rid, name, pbf, b in todo[:3]:   # max. 3 za běh
+                  f.write("\t".join([rid, name, pbf, ",".join(f"{x:.4f}" for x in b)]) + "\n")
+          print("Postavit:", [t[1] for t in todo[:3]])
+          PY
+          cat todo.tsv
+
+      - name: Nástroje
+        run: |
+          if [ -s todo.tsv ]; then sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool; fi
+
+      - name: Postavit katalogy
+        run: |
+          [ -s todo.tsv ] || exit 0
+          cat > prevod.py <<'PY'
+          import json, sys
+          kinds = {"pub", "bar", "biergarten", "restaurant"}
+          # stejné sloupce jako katalog ČR (PubCatalog.Columns → Parse)
+          extra = ["addr:street", "addr:place", "addr:housenumber", "addr:conscriptionnumber", "addr:city",
+                   "brewery", "opening_hours", "website", "contact:website", "phone", "contact:phone"]
+          types = {"n": "node", "w": "way", "r": "relation"}
+
+          def points(g):
+              t, c = g["type"], g["coordinates"]
+              if t == "Point": yield c
+              elif t in ("LineString", "MultiPoint"): yield from c
+              elif t in ("Polygon", "MultiLineString"):
+                  for ring in c: yield from ring
+              elif t == "MultiPolygon":
+                  for poly in c:
+                      for ring in poly: yield from ring
+
+          def clean(s):
+              return " ".join(str(s).replace("\t", " ").split())
+
+          seen, rows = set(), []
+          with open("hospody.geojsonseq", encoding="utf-8") as f:
+              for line in f:
+                  line = line.strip().lstrip("\x1e")
+                  if not line: continue
+                  o = json.loads(line)
+                  p = o.get("properties") or {}
+                  name, kind = clean(p.get("name", "")), p.get("amenity", "")
+                  fid = str(o.get("id", ""))
+                  if not name or kind not in kinds or len(fid) < 2 or fid[0] not in types or fid in seen: continue
+                  pts = list(points(o["geometry"]))
+                  if not pts: continue
+                  lon = (min(x for x, _ in pts) + max(x for x, _ in pts)) / 2
+                  lat = (min(y for _, y in pts) + max(y for _, y in pts)) / 2
+                  seen.add(fid)
+                  cols = [types[fid[0]], fid[1:], f"{lat:.6f}", f"{lon:.6f}", name, kind] + [clean(p.get(k, "")) for k in extra]
+                  rows.append("\t".join(cols))
+
+          with open("hospody.csv", "w", encoding="utf-8", newline="\n") as f:
+              f.write("\t".join(["@type", "@id", "@lat", "@lon", "name", "amenity"] + extra) + "\n")
+              f.write("\n".join(rows) + ("\n" if rows else ""))
+          print(len(rows))
+          PY
+          built=0
+          while IFS=$'\t' read -r rid name pbf bbox; do
+            echo "=== $rid ($name)"
+            file="hospody-${rid//\//_}.csv.gz"
+            if ! curl -sS --fail --retry 3 --retry-delay 30 -L -o oblast.osm.pbf "$pbf"; then echo "Stažení selhalo"; continue; fi
+            osmium tags-filter oblast.osm.pbf nwr/amenity=pub,bar,biergarten,restaurant -o hospody.osm.pbf --overwrite
+            osmium export hospody.osm.pbf -f geojsonseq --add-unique-id=type_id \
+              --format-option=print_record_separator=false -o hospody.geojsonseq --overwrite
+            count=$(python3 prevod.py)
+            echo "Podniků: $count"
+            gzip -9 -n -c hospody.csv > "$file"
+            gh release upload katalog "$file" --clobber
+            python3 - "$rid" "$name" "$file" "$bbox" "$count" <<'PY'
+          import json, sys, datetime
+          rid, name, file, bbox, count = sys.argv[1:6]
+          k = json.load(open("katalog.json"))
+          k["regions"] = [r for r in k["regions"] if r["id"] != rid]
+          k["regions"].append({"id": rid, "name": name, "file": file, "bbox": [float(x) for x in bbox.split(",")],
+                               "updated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                               "count": int(count)})
+          json.dump(k, open("katalog.json", "w"), ensure_ascii=False, indent=1)
+          PY
+            rm -f oblast.osm.pbf hospody.osm.pbf hospody.geojsonseq hospody.csv
+            built=$((built+1))
+          done < todo.tsv
+          echo "built=$built" >> "$GITHUB_ENV"
+
+      - name: Nahrát index a obnovit web
+        run: |
+          [ "${built:-0}" -gt 0 ] || exit 0
+          gh release upload katalog katalog.json --clobber
+          gh workflow run web.yml || echo "Web se obnoví při příštím nasazení"

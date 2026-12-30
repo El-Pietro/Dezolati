@@ -44,8 +44,19 @@
                     <BoxView Color="#C0392B" WidthRequest="44" HeightRequest="3" VerticalOptions="Center" />
                 </Grid>
 
+                <!-- přepínač letecká / základní mapa -->
+                <Border x:Name="AerialButton" BackgroundColor="#F5F5DC" Stroke="{StaticResource Pencil}" StrokeThickness="1.5"
+                        StrokeShape="RoundRectangle 16" Padding="8,2" Margin="6,0,0,6"
+                        HorizontalOptions="Start" VerticalOptions="End">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnAerialTapped" />
+                    </Border.GestureRecognizers>
+                    <Label x:Name="AerialLabel" Text="✈️ Letecká" FontFamily="Caveat" FontSize="20" Padding="2,0,10,0"
+                           TextColor="{StaticResource Ink}" InputTransparent="True" />
+                </Border>
+
                 <!-- povinné uvedení zdroje mapy -->
-                <Label Text="© přispěvatelé OpenStreetMap" FontSize="11" FontFamily="OpenSansRegular"
+                <Label x:Name="AttributionLabel" Text="© přispěvatelé OpenStreetMap" FontSize="11" FontFamily="OpenSansRegular"
                        TextColor="#555555" BackgroundColor="#CCF5F5DC" Padding="4,1"
                        HorizontalOptions="End" VerticalOptions="End" InputTransparent="True" />
             </Grid>

@@ -238,6 +238,25 @@ service cloud.firestore {
 
     // DrinkSessions (sezení pití) a PubPresence zapisuje jen server – z appky nic.
 
+    // Společné večery (Nejlepší přátelé): počítá server (functions/index.js trackTogether), čte jen majitel.
+    // UserDays a TogetherDays jsou jen pro server – z appky nic (žádné pravidlo = zakázáno).
+    match /Together/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow write: if false;
+    }
+
+    // Katalogy hospod v zahraničí: „někdo z appky je tady“ (poloha zaokrouhlená na půl stupně, ~50 km).
+    // Čte kdokoli (GitHub Action hospody-svet.yml bez klíče), zapisuje přihlášený jen tyhle tři údaje.
+    match /CatalogWanted/{key} {
+      allow read: if true;
+      allow create, update: if signedIn()
+                            && request.resource.data.keys().hasOnly(['Lat', 'Lon', 'At'])
+                            && request.resource.data.Lat is number && request.resource.data.Lon is number
+                            && request.resource.data.At is timestamp
+                            && key.size() < 20;
+      allow delete: if false;
+    }
+
     // PubPresence (kdo už dnes v které hospodě oznámil, že sedí) zapisuje jen server – z appky nic.
 
     // Historie úprav: jen přidávat, nikdo nemaže ani nepřepisuje.

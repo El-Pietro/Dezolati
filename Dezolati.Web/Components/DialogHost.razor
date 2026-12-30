@@ -1,30 +1,93 @@
 @namespace Dezolati.Web.Components
 @implements IDisposable
 
-@if (Note.Current is { } req)
+@if (shown is { } req)
 {
     <div class="dim" @onclick="() => Outside(req)">
-        <div class="note" @onclick:stopPropagation="true">
-            <div class="heading">@req.Title</div>
-            @if (req.Busy)
-            {
-                <div class="spinner"></div>
-            }
-            @if (!string.IsNullOrEmpty(req.Message))
-            {
-                <div class="body">@req.Message</div>
-            }
-            @foreach (var (text, variant) in req.Buttons)
-            {
-                <PencilButton Text="@text" Variant="@variant" OnClick="() => Note.Close(req, text)" />
-            }
+        <div class="note" @onclick:stopPropagation="true" @onclick="RevealAll">
+            @* obsah s klíčem: při dalším kroku (tutoriál) se jen prolne, lístek zůstane *@
+            <div class="note-inner" @key="req">
+                <div class="heading">@req.Title</div>
+                @if (req.Busy)
+                {
+                    <div class="spinner"></div>
+                }
+                @if (!string.IsNullOrEmpty(req.Message))
+                {
+                    @if (req.Typed && typed < req.Message.Length)
+                    {
+                        @* „psaní“: celý text je na místě, zbytek průhledný → nic neposkakuje *@
+                        <div class="body">@req.Message[..typed]<span style="color:transparent">@req.Message[typed..]</span></div>
+                    }
+                    else
+                    {
+                        <div class="body">@req.Message</div>
+                    }
+                }
+                @if (req.Content != null)
+                {
+                    @req.Content
+                }
+                @foreach (var (text, variant) in req.Buttons)
+                {
+                    <PencilButton Text="@text" Variant="@variant" OnClick="() => Note.Close(req, text)" />
+                }
+            </div>
         </div>
     </div>
 }
 
 @code {
+    private Note.Request? shown;
+    private int typed;
+    private CancellationTokenSource? typing;
+
     protected override void OnInitialized() => Note.Changed += OnChanged;
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        var next = Note.Current;
+        if (next == null && shown != null)
+        {
+            // další lístek hned za tímhle (kroky tutoriálu, novinky → odznak) → nezavírat a neotvírat
+            await Task.Delay(80);
+            if (Note.Current != null) return;
+        }
+        if (next == shown) return;
+        shown = Note.Current;
+        typing?.Cancel();
+        typed = 0;
+        StateHasChanged();
+        if (shown is { Typed: true, Message: { Length: > 0 } msg }) await TypeAsync(shown, msg.Length);
+    });
+
+    private async Task TypeAsync(Note.Request req, int length)
+    {
+        var cts = typing = new CancellationTokenSource();
+        // po písmenkách: ~10 ms na znak, nejvýš 2 s
+        var duration = Math.Min(2000.0, length * 10.0);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (typed < length)
+            {
+                await Task.Delay(16, cts.Token);
+                typed = Math.Min(length, (int)(length * sw.ElapsedMilliseconds / duration));
+                StateHasChanged();
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    // ťuknutí na lístek = dopsat hned
+    private void RevealAll()
+    {
+        if (shown?.Message is { } m && typed < m.Length)
+        {
+            typing?.Cancel();
+            typed = m.Length;
+        }
+    }
 
     // ťuknutí mimo lístek = zavřít (kromě „pracuju…“)
     private void Outside(Note.Request req)
@@ -32,5 +95,9 @@
         if (!req.Busy) Note.Close(req, null);
     }
 
-    public void Dispose() => Note.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Note.Changed -= OnChanged;
+        typing?.Cancel();
+    }
 }

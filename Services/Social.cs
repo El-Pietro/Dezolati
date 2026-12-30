@@ -65,7 +65,9 @@ namespace Dezolati.Services
         string Uid, string Nick, DateTime LastDrinkAt,
         string? PubName, double? PubLat, double? PubLon,
         string? SessionId, string? Gender, string? LastKind = null,
-        double? PromileValue = null, DateTime? PromileAt = null, DateTime? LastDrinkDay = null)
+        double? PromileValue = null, DateTime? PromileAt = null, DateTime? LastDrinkDay = null,
+        string? PubId = null, DateTime? SessionStartedAt = null,
+        (int Pivo, int Vino, int Panaky, int Michacky)? PubTally = null)
     {
         public bool HasPubLocation => PubLat != null && PubLon != null;
 
@@ -168,7 +170,10 @@ namespace Dezolati.Services
                             d.Str("LastDrinkKind"),
                             FirestoreService.PromileOf(d).Value,
                             FirestoreService.PromileOf(d).At,
-                            PubDay.Parse(d.Str("LastDrinkDay"))));
+                            PubDay.Parse(d.Str("LastDrinkDay")),
+                            pubFresh ? d.Str("CurrentPubId") : null,     // „sedíme spolu“ (doma / venku žádné id nemá)
+                            d.Time("SessionStartedAt"),
+                            pubFresh ? TallyOf(d) : null));
                     }
                 }
             }
@@ -178,6 +183,15 @@ namespace Dezolati.Services
         }
 
         public static void Invalidate() => _cache = null;
+
+        /// <summary>Co vypil v hospodě, kde teď sedí (počítá server – functions/index.js updatePubTally). null = nic / jiná hospoda.</summary>
+        private static (int, int, int, int)? TallyOf(FsDoc d)
+        {
+            var pub = d.Str("TallyPubId");
+            if (pub == null || pub != d.Str("CurrentPubId")) return null;
+            if (PubDay.Parse(d.Str("LastDrinkDay")) is not DateTime last || d.Str("TallyDay") != FirestoreService.IsoDay(last)) return null;   // včerejší
+            return ((int)d.Int("TallyPivo"), (int)d.Int("TallyVino"), (int)d.Int("TallyPanaky"), (int)d.Int("TallyMichacky"));
+        }
 
         /// <summary>„před 20 min“ / „před hodinou“ / „právě teď“.</summary>
         public static string Ago(DateTime utc)

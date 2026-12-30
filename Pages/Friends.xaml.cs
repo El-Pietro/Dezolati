@@ -52,19 +52,27 @@ public partial class Friends : ContentPage
         RenderCheers();
     });
 
-    /// <summary>„Připili si s tebou: Bílas 🍺, Mates 🥃“ – ťuk na jméno otevře jeho statistiky.</summary>
+    private bool cheersOpen;
+
+    /// <summary>
+    /// „🍻 Připili si s tebou: Bílas 🍺, Mates 🥃“ – víc než dva se sbalí na jeden řádek („Bílas, Mates a další 3“),
+    /// ťuk rozbalí. Ťuk na jméno otevře jeho statistiky.
+    /// </summary>
     private void RenderCheers()
     {
         CheersBox.Clear();
         CheersBox.IsVisible = myCheers.Count > 0;
         if (myCheers.Count == 0) return;
-        CheersBox.Add(new Label { Text = "Připili si s tebou: ", Style = AppStyle("Small") });
-        for (var i = 0; i < myCheers.Count; i++)
+        CheersBox.Add(new Label { Text = "🍻 Připili si s tebou: ", Style = AppStyle("Small") });
+        var collapsed = !cheersOpen && myCheers.Count > 2;
+        var shown = collapsed ? myCheers.Take(2).ToList() : myCheers;
+        for (var i = 0; i < shown.Count; i++)
         {
-            var c = myCheers[i];
+            var c = shown[i];
             var label = new Label
             {
-                Text = $"{c.FromNick} {c.Emoji}{(i < myCheers.Count - 1 ? ", " : "")}",
+                Text = collapsed ? $"{c.FromNick}{(i < shown.Count - 1 ? ", " : "")}"
+                                 : $"{c.FromNick} {c.Emoji}{(i < shown.Count - 1 ? ", " : "")}",
                 Style = AppStyle("Small"), TextDecorations = TextDecorations.Underline
             };
             var tap = new TapGestureRecognizer();
@@ -78,6 +86,14 @@ public partial class Friends : ContentPage
             };
             label.GestureRecognizers.Add(tap);
             CheersBox.Add(label);
+        }
+        if (collapsed)
+        {
+            var more = new Label { Text = $" a další {myCheers.Count - 2}", Style = AppStyle("Small"), TextDecorations = TextDecorations.Underline };
+            var open = new TapGestureRecognizer();
+            open.Tapped += (_, _) => { cheersOpen = true; RenderCheers(); };
+            more.GestureRecognizers.Add(open);
+            CheersBox.Add(more);
         }
     }
 
@@ -111,11 +127,46 @@ public partial class Friends : ContentPage
             _ = NickDirectory.PublishFriendsAsync(UserSession.Profile?.Nickname, friends);
             if (SuggestStack.IsVisible) _ = LoadSuggestionsAsync();
             _ = LoadNowAsync();
+            _ = LoadBestAsync();
         }
         catch (Exception ex)
         {
             await Listek.AlertAsync(this, "Chyba", $"Nepodařilo se načíst přátele: {ex.Message}");
         }
+    }
+
+    // ---------------- nejlepší přátelé (společné večery) ----------------
+
+    private Dictionary<string, TogetherInfo> together = new();
+
+    private List<UserModel> BestOrder() => friends.Where(f => together.ContainsKey(f.UserId))
+        .OrderByDescending(f => together[f.UserId].Count).ThenBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>„🏆 Nejvíc piješ s: Denda 14 · Figo 9 · Bílas 6“</summary>
+    private async Task LoadBestAsync()
+    {
+        try { together = await Together.GetAsync(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Společné večery: {ex.Message}"); return; }
+        var top = BestOrder().Take(3).ToList();
+        BestLabel.IsVisible = top.Count > 0;
+        if (top.Count == 0) return;
+        var t = new FormattedString();
+        t.Spans.Add(InkSpan("🏆 Nejvíc piješ s: ", "FontSmall", "InkSoft"));
+        for (var i = 0; i < top.Count; i++)
+        {
+            t.Spans.Add(InkSpan(top[i].Display, "FontSmall", "Ink"));
+            t.Spans.Add(InkSpan($" {together[top[i].UserId].Count}{(i < top.Count - 1 ? " · " : "")}", "FontSmall", "InkSoft"));
+        }
+        BestLabel.FormattedText = t;
+    }
+
+    private async void OnBestTapped(object? sender, TappedEventArgs e)
+    {
+        var list = BestOrder();
+        if (list.Count == 0) return;
+        var text = string.Join("\n", list.Select((f, i) => $"{Together.Medal(i)}{f.Display} – {Together.Evenings(together[f.UserId].Count)}"));
+        await Listek.AlertAsync(this, "S kým nejvíc piješ",
+            text + "\n\n(společný večer = ten den jste oba pili ve stejné hospodě nebo kousek od sebe)", "Na zdraví!");
     }
 
     // ---------------- kdo teď pije + připíjení ----------------
@@ -152,73 +203,138 @@ public partial class Friends : ContentPage
         var byUid = drinking.GroupBy(f => f.Uid).ToDictionary(g => g.Key, g => g.First());
         uncheered = byUid.Values.Where(d => d.SessionId is string s && !Cheers.Reacted(s)).ToList();
         CheerAllButton.IsVisible = uncheered.Count >= 2;
-        var ordered = friends
-            .OrderBy(f => byUid.ContainsKey(f.UserId) ? 0 : 1)
-            .ThenByDescending(f => byUid.TryGetValue(f.UserId, out var d) ? d.LastDrinkAt : DateTime.MinValue)
-            .ThenBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase);
-
-        foreach (var friend in ordered)
+        // seskupit: hospody (moje první), doma / jinde, pije a nehlásí kde, pak kdo teď nepije
+        var myPub = PubMates.MyPub();
+        DrinkingFriend D(UserModel f) => byUid[f.UserId];
+        var drinkingFriends = friends.Where(f => byUid.ContainsKey(f.UserId)).OrderByDescending(f => D(f).LastDrinkAt).ToList();
+        var pubs = drinkingFriends.Where(f => D(f).PubId != null).GroupBy(f => D(f).PubId!)
+            .OrderBy(g => g.Key == myPub?.Id ? 0 : 1).ThenByDescending(g => g.Count()).ThenByDescending(g => D(g.First()).LastDrinkAt);
+        foreach (var g in pubs)
         {
-            byUid.TryGetValue(friend.UserId, out var now);
-            var row = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)),
-                ColumnSpacing = 6,
-                MinimumHeightRequest = 44
-            };
-
-            var name = new Label
-            {
-                Style = AppStyle("Heading"), VerticalOptions = LayoutOptions.Center,
-                HorizontalOptions = LayoutOptions.Fill, HorizontalTextAlignment = TextAlignment.Start,
-                LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1
-            };
-            // Span na Androidu nedědí písmo ani barvu ze stylu labelu → nastavit ručně
-            var text = new FormattedString();
-            text.Spans.Add(InkSpan(now != null ? $"{now.Emoji} {friend.Display}" : friend.Display, "FontHeading", "Ink"));
-            if (now != null)
-            {
-                var where = now.PubName ?? "pije";
-                text.Spans.Add(InkSpan($"  ({where}, {FriendsNow.Ago(now.LastDrinkAt)})", "FontSmall", "InkSoft"));
-            }
-            name.FormattedText = text;
-
-            var tap = new TapGestureRecognizer();
-            var f = friend;
-            tap.Tapped += async (_, _) => await Shell.Current.GoToAsync("//StatsFriend", new Dictionary<string, object>
-            {
-                ["userId"] = f.UserId, ["nick"] = f.Display, ["ownNick"] = f.OwnNickname ?? "", ["back"] = "//Friends"
-            });
-            name.GestureRecognizers.Add(tap);
-            row.Add(name, 0, 0);
-
-            // reakce: jen na běžící sezení (nová verze serveru + appky) a jen jednou
-            if (now?.SessionId is string session)
-            {
-                if (!Cheers.Reacted(session))
-                {
-                    var buttons = new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center };
-                    foreach (var emoji in Cheers.Emojis)
-                    {
-                        var b = new PencilButton
-                        {
-                            Text = emoji, Variant = PencilVariant.Secondary, WidthRequest = 44,
-                            HeightRequest = 38, FontSize = 17
-                        };
-                        var e = emoji;
-                        b.Clicked += async (_, _) => await CheerAsync(now, session, e, buttons);
-                        buttons.Add(b);
-                    }
-                    row.Add(buttons, 1, 0);
-                }
-                else
-                {
-                    row.Add(new Label { Text = "připito ✔", Style = AppStyle("Small"), VerticalOptions = LayoutOptions.Center }, 1, 0);
-                }
-            }
-
-            FriendsStack.Add(row);
+            var total = AddPubHeader(g.Key, D(g.First()).PubName ?? "Hospoda", g.Key == myPub?.Id);
+            _ = FillTotalAsync(total, g.Key);
+            foreach (var f in g) AddFriendRow(f, D(f), FriendsNow.Ago(D(f).LastDrinkAt));
         }
+        var elsewhere = drinkingFriends.Where(f => D(f).PubId == null && D(f).PubName != null).ToList();
+        if (elsewhere.Count > 0)
+        {
+            AddGroupHeader("🏠 Doma a jinde", null);
+            foreach (var f in elsewhere) AddFriendRow(f, D(f), $"{D(f).PubName} · {FriendsNow.Ago(D(f).LastDrinkAt)}");
+        }
+        var hidden = drinkingFriends.Where(f => D(f).PubName == null).ToList();
+        if (hidden.Count > 0)
+        {
+            AddGroupHeader("🍻 Pije, nehlásí kde", null);
+            foreach (var f in hidden) AddFriendRow(f, D(f), FriendsNow.Ago(D(f).LastDrinkAt));
+        }
+        var rest = friends.Where(f => !byUid.ContainsKey(f.UserId)).OrderBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (rest.Count > 0 && drinkingFriends.Count > 0) AddGroupHeader("Teď nepijí", null, soft: true);
+        foreach (var f in rest) AddFriendRow(f, null, null);
+    }
+
+    /// <summary>Název hospody (ťuk = kdo tam sedí, jako hospoda na lístku) a pod ním součet, kolik se tam dnes vypilo.</summary>
+    private Label AddPubHeader(string pubId, string name, bool withMe)
+    {
+        var text = new FormattedString();
+        var nameSpan = InkSpan(name, "FontLabel", "Pencil");
+        nameSpan.TextDecorations = TextDecorations.Underline;
+        text.Spans.Add(nameSpan);
+        if (withMe) text.Spans.Add(InkSpan("  (i ty)", "FontSmall", "InkSoft"));
+        var head = new Label { Style = AppStyle("FieldLabel"), FormattedText = text, Margin = new Thickness(0, FriendsStack.Count > 1 ? 10 : 0, 0, 0) };
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) => await Shell.Current.GoToAsync("//Spolu", new Dictionary<string, object>
+        {
+            ["pubId"] = pubId, ["pubName"] = name, ["back"] = "//Friends"
+        });
+        head.GestureRecognizers.Add(tap);
+        FriendsStack.Add(head);
+
+        var total = new Label { Style = AppStyle("Small"), IsVisible = false, Margin = new Thickness(0, -2, 0, 2) };
+        if (Application.Current?.Resources.TryGetValue("InkSoft", out var c) == true && c is Color color) total.TextColor = color;
+        FriendsStack.Add(total);
+        return total;
+    }
+
+    private static async Task FillTotalAsync(Label label, string pubId)
+    {
+        string? text;
+        try { text = await PubMates.TotalAsync(pubId); }
+        catch { return; }
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            label.Text = text ?? "";
+            label.IsVisible = text != null;
+        });
+    }
+
+    private void AddGroupHeader(string title, string? note, bool soft = false)
+    {
+        var text = new FormattedString();
+        text.Spans.Add(InkSpan(title, "FontLabel", soft ? "InkSoft" : "Pencil"));
+        if (note != null) text.Spans.Add(InkSpan("  " + note, "FontSmall", "InkSoft"));
+        FriendsStack.Add(new Label { Style = AppStyle("FieldLabel"), FormattedText = text, Margin = new Thickness(0, FriendsStack.Count > 1 ? 10 : 0, 0, 0) });
+    }
+
+    /// <summary>Řádek kámoše: „🍺 Jméno (před 20 min)“ + reakce na běžící sezení; ťuk na jméno = statistiky.</summary>
+    private void AddFriendRow(UserModel friend, DrinkingFriend? now, string? suffix)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)),
+            ColumnSpacing = 6,
+            MinimumHeightRequest = 44
+        };
+
+        // jméno velké, pod ním malým „před 20 min“ / „doma · před 20 min“ (jméno se tak neusekává)
+        var name = new VerticalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center };
+        name.Add(new Label
+        {
+            Text = now != null ? $"{now.Emoji} {friend.Display}" : friend.Display,
+            Style = AppStyle("Heading"), HorizontalOptions = LayoutOptions.Fill, HorizontalTextAlignment = TextAlignment.Start,
+            LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1
+        });
+        if (now != null && suffix != null)
+        {
+            var sub = new Label { Text = suffix, Style = AppStyle("Small"), Margin = new Thickness(0, -6, 0, 2) };
+            if (Application.Current?.Resources.TryGetValue("InkSoft", out var c) == true && c is Color color) sub.TextColor = color;
+            name.Add(sub);
+        }
+
+        var tap = new TapGestureRecognizer();
+        var f = friend;
+        tap.Tapped += async (_, _) => await Shell.Current.GoToAsync("//StatsFriend", new Dictionary<string, object>
+        {
+            ["userId"] = f.UserId, ["nick"] = f.Display, ["ownNick"] = f.OwnNickname ?? "", ["back"] = "//Friends"
+        });
+        name.GestureRecognizers.Add(tap);
+        row.Add(name, 0, 0);
+
+        // reakce: jen na běžící sezení (nová verze serveru + appky) a jen jednou
+        if (now?.SessionId is string session)
+        {
+            if (!Cheers.Reacted(session))
+            {
+                var buttons = new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center };
+                foreach (var emoji in Cheers.Emojis)
+                {
+                    var b = new PencilButton
+                    {
+                        Text = emoji, Variant = PencilVariant.Secondary, WidthRequest = 44,
+                        HeightRequest = 38, FontSize = 17
+                    };
+                    var e = emoji;
+                    b.Clicked += async (_, _) => await CheerAsync(now, session, e, buttons);
+                    buttons.Add(b);
+                }
+                row.Add(buttons, 1, 0);
+            }
+            else
+            {
+                row.Add(new Label { Text = "připito ✔", Style = AppStyle("Small"), VerticalOptions = LayoutOptions.Center }, 1, 0);
+            }
+        }
+
+        FriendsStack.Add(row);
     }
 
     private async Task RefreshInvitesAsync()
@@ -251,7 +367,7 @@ public partial class Friends : ContentPage
         try
         {
             foreach (var d in uncheered.ToList())
-                await Cheers.SendAsync(d.Uid, d.SessionId!, "🍺");
+                await Cheers.SendAsync(d.Uid, d.SessionId!, Cheers.Emojis.Contains(d.Emoji) ? d.Emoji : "🍺");   // tím, co pije
             CheerAllButton.IsVisible = false;
             _ = LoadNowAsync();   // překreslit řádky na „připito ✔“
         }

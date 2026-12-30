@@ -17,6 +17,10 @@
                 <VerticalStackLayout Spacing="4">
                     <Label Text="Co je nového" Style="{StaticResource Title}" />
                     <Label x:Name="VersionLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" />
+                    <!-- tutoriál k nejnovější verzi (Services/Tutorial.cs) – jde pustit kdykoli znovu -->
+                    <controls:PencilButton x:Name="TutorialButton" Text="Ukázat, jak to funguje" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Margin="0,4,0,6" Clicked="OnTutorialClicked" />
                     <ActivityIndicator x:Name="Busy" IsRunning="False" IsVisible="False" Color="{StaticResource Pencil}" />
                     <Label x:Name="StatusLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" IsVisible="False" />
                     <VerticalStackLayout x:Name="NotesList" Spacing="2" />

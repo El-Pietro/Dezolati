@@ -15,12 +15,17 @@
                 @* druh panáku: schovaný za šipečkou, výchozí „ostatní“ (pořád je to panák) *@
                 <div style="display:flex;align-items:flex-end">
                     <div class="field-label" style="flex:1">@row.Label</div>
+                    <div class="small soft">@row.Ago</div>
                     <div class="small soft" style="cursor:pointer;padding:4px 4px 0 12px" @onclick="PickDruh">@(PanakDruhy.Find(druh).Name.ToLowerInvariant()) ▾</div>
                 </div>
             }
             else
             {
-                <div class="field-label">@row.Label</div>
+                @* vpravo malým: kdy jsem si ten druh dnes zapsal naposledy *@
+                <div style="display:flex;align-items:flex-end">
+                    <div class="field-label" style="flex:1">@row.Label</div>
+                    <div class="small soft">@row.Ago</div>
+                </div>
             }
             <input class="slider" type="range" min="0" max="10" step="1"
                    style="--fill:@(row.Value * 10)%"
@@ -41,6 +46,7 @@
     {
         public required string Label { get; init; }
         public int Value { get; set; }
+        public string Ago { get; set; } = "";
     }
 
     private readonly Row pivo = new() { Label = "Piva (velké 0,5 l):", Value = 1 };
@@ -74,6 +80,12 @@
         }
         // výchozí zápis podle typu píče: pivopíč = 1 pivo, vínopíč = 1 víno, tvrdopíč = 1 panák
         SetDefaults(UserSession.Profile?.DrinkerType);
+        if (AuthSession.Uid is string uid)
+        {
+            var last = Promile.LastByKind(uid, UserSession.CurrentPubDay);
+            (pivo.Ago, vino.Ago, panaky.Ago, michacky.Ago) =
+                (Promile.AgoText(last.Pivo), Promile.AgoText(last.Vino), Promile.AgoText(last.Panaky), Promile.AgoText(last.Michacky));
+        }
         try
         {
             await UserSession.EnsureReadyAsync();

@@ -51,6 +51,7 @@ namespace Dezolati.Web
             // katalog hospod přibalený k webu (z GitHub Releases by ho prohlížeč nestáhl)
             var baseUri = await js.InvokeAsync<string>("dz.baseUri");
             Services.PubCatalog.NationalUrl = new Uri(new Uri(baseUri), "data/hospody-cz.csv.gz").ToString();
+            Services.PubCatalog.ForeignBaseUrl = new Uri(new Uri(baseUri), "data/").ToString();   // katalogy zemí (web.yml)
 
             _bridge = new Bridge();
             await js.InvokeVoidAsync("dz.hook", DotNetObjectReference.Create(_bridge));
@@ -123,7 +124,8 @@ namespace Dezolati.Web
     public static class Note
     {
         public sealed record Request(string Title, string? Message, (string Text, PencilVariant Variant)[] Buttons,
-            bool Busy, TaskCompletionSource<string?> Result);
+            bool Busy, TaskCompletionSource<string?> Result, Microsoft.AspNetCore.Components.RenderFragment? Content = null,
+            bool Typed = false);
 
         public static Request? Current { get; private set; }
         public static event Action? Changed;
@@ -141,6 +143,18 @@ namespace Dezolati.Web
         {
             Current?.Result.TrySetResult(null);
             var req = new Request(title, message, buttons, false, new TaskCompletionSource<string?>());
+            Current = req;
+            Changed?.Invoke();
+            return req.Result.Task;
+        }
+
+        /// <summary>Lístek s vlastním obsahem pod textem (náhledy tutoriálu).</summary>
+        /// <summary>typed = popis se během vteřiny „dopíše“ (tutoriál).</summary>
+        public static Task<string?> ShowCustomAsync(string title, string? message, Microsoft.AspNetCore.Components.RenderFragment content,
+            bool typed, params (string Text, PencilVariant Variant)[] buttons)
+        {
+            Current?.Result.TrySetResult(null);
+            var req = new Request(title, message, buttons, false, new TaskCompletionSource<string?>(), content, typed);
             Current = req;
             Changed?.Invoke();
             return req.Result.Task;

@@ -17,6 +17,7 @@ namespace Dezolati.Pages
         {
             InitializeComponent();
             RingsView.Drawable = rings;
+            PubIconView.Drawable = new SceneDrawable { Scene = PubIcon.Build, Width = PubIcon.W, Height = PubIcon.H };
             Pivo.SizeChanged += OnCarkySizeChanged;   // stačí jeden řádek – všechny mají stejnou šířku
             SetupEventFx();
         }
@@ -32,6 +33,7 @@ namespace Dezolati.Pages
             FriendBadge.Changed += OnBadgeChanged;
             ShowBadge();
             StartPromileTimer();
+            await FinishPlacePickAsync();   // návrat z výběru místa na mapě
             await LoadData();
 
             // oznámení od kámošů: povolení + token telefonu (jednou za spuštění)
@@ -198,20 +200,38 @@ namespace Dezolati.Pages
                 await Listek.AlertAsync(this, "Kde sedím", "Poznávání místa máš vypnuté v Nastavení. ");
                 return;
             }
-            var busy = Listek.ShowBusy(this, "Kde sedím", "Zjišťuju, kde jsi…");
-            var loaded = await PlaceChoices.LoadAsync(shownDay);
+            var busy = PlaceOverride.ManualMode ? null : Listek.ShowBusy(this, "Kde sedím", "Zjišťuju, kde jsi…");
+            var l = await PlaceChoices.LoadAsync(shownDay);
             busy?.Dispose();
-            if (loaded is not { } l)
-            {
-                await Listek.AlertAsync(this, "Kde sedím", "Bez polohy nevím, co je okolo. Povol appce polohu. ");
-                return;
-            }
+            var note = PlaceOverride.ManualMode ? "Místo zadáváš ručně. "
+                : l.Me == null ? "Polohu teď nevím – vyber na mapě. " : "";
             var pick = await Listek.ShowAsync(this, "Kde opravdu sedíš? ",
-                "Platí pro další zápisy, dokud neodejdeš dál než 50 m. Pak se místo zase pozná samo. ",
+                note + "Platí pro další zápisy, dokud to nezměníš nebo neskončí večer (3 h bez zápisu). ",
                 l.Choices.Select((c, i) => (c.Label, i == 0 ? PencilVariant.Primary : PencilVariant.Secondary)).ToArray());
             if (l.Choices.FirstOrDefault(c => c.Label == pick) is not { } choice) return;
+            if (choice.Map)
+            {
+                // GPS je vedle / žádné → najít se na mapě (křížek), hospoda u křížku = tady sedím
+                var start = l.Me ?? LastLocation.Get(TimeSpan.FromHours(2)) ?? HomePlace.Location;
+                MapPick.Begin(start?.Lat, start?.Lon, "Posuň mapu, ať je křížek tam, kde sedíš", "Sedím tady", "//MainPage");
+                placePickPending = true;
+                await Shell.Current.GoToAsync("//Hospody", new Dictionary<string, object> { ["mode"] = "pick" });
+                return;
+            }
             PlaceChoices.Choose(choice, l.Me, shownDay);
             await LoadData();
+        }
+
+        private bool placePickPending;
+
+        /// <summary>Vrátil jsem se z mapy s křížkem: hospoda do 40 m od křížku, jinak „jinde“ tam.</summary>
+        private async Task FinishPlacePickAsync()
+        {
+            if (!placePickPending) return;
+            placePickPending = false;
+            if (MapPick.Take() is not { } at) return;
+            var day = UserSession.CurrentPubDay;
+            PlaceChoices.Choose(await PlaceChoices.FromMapAsync(at, day), at, day);
         }
 
         /// <summary>Okno „Nový odznak“ (po pushi hned, jinak nejvýš 1× za 10 min; jen když běží event).</summary>
@@ -242,10 +262,12 @@ namespace Dezolati.Pages
         private async void OnEventTagTapped(object? sender, TappedEventArgs e) =>
             await Shell.Current.GoToAsync("//Trhy");   // detail eventu: trhy poblíž, „Tady jsou trhy!“, odznaky, mapa
 
-        // ---------------- orientační promile (malým písmem) ----------------
+        // ---------------- souhrn: kde sedím · promile · kdy střízlivý ----------------
 
         private static readonly System.Globalization.CultureInfo Cs = new("cs-CZ");
         private IDispatcherTimer? promileTimer;
+        private string? souhrnPlace, souhrnStatus, promileText;
+        private bool souhrnEmpty = true;
 
         private void StartPromileTimer()
         {
@@ -262,14 +284,59 @@ namespace Dezolati.Pages
         private void UpdatePromile()
         {
             var est = AuthSession.Uid is string uid ? Promile.Estimate(uid, UserSession.Profile?.Gender) : null;
-            if (est is not { } e)
-            {
-                PromileLabel.IsVisible = false;
-                return;
-            }
-            PromileLabel.Text = $"≈ {e.Promile.ToString("0.0", Cs)} ‰ · {Promile.SoberText(e.SoberAtLocal, UserSession.Profile?.Gender)} · jen odhad, neřiď podle toho";
-            PromileLabel.IsVisible = true;
+            UpdateLastDrink();
+            promileText = est is { } e
+                ? $"≈ {e.Promile.ToString("0.0", Cs)} ‰ · {Promile.SoberText(e.SoberAtLocal, UserSession.Profile?.Gender)}"
+                : null;
+            ComposeSouhrn();
         }
+
+        /// <summary>„poslední zápis před 20 min“ – jen když je zápis z hospodského dne, který lístek ukazuje.</summary>
+        private void UpdateLastDrink()
+        {
+            var at = UserSession.LastDrinkAt;
+            var show = at is DateTime && !souhrnEmpty && (UserSession.LastDrinkDay?.Date ?? UserSession.CurrentPubDay.Date) == shownDay.Date;
+            LastDrinkLabel.Text = show ? "poslední zápis " + FriendsNow.Ago(at!.Value) : "";
+            LastDrinkLabel.IsVisible = show;
+        }
+
+        /// <summary>Jeden řádek místo tří (počty jsou u řádků lístku): „📍 U Peťky · ≈ 0,8 ‰ · střízlivý ve 23:40“.</summary>
+        private void ComposeSouhrn()
+        {
+            var parts = new List<string>();
+            if (souhrnPlace != null) parts.Add("📍 " + souhrnPlace);
+            if (promileText != null) parts.Add(promileText);
+            var text = parts.Count > 0 ? string.Join(" · ", parts)
+                : souhrnEmpty ? "Zatím čistý lístek."
+                : PushService.DetectPub ? "📍 kde sedíš? (ťukni)" : "";
+            if (souhrnStatus != null) text = text.Length > 0 ? text + "\n" + souhrnStatus : souhrnStatus;
+            SouhrnLabel.Text = text;
+            SouhrnLabel.IsVisible = text.Length > 0;
+        }
+
+        // ---------------- kámoši ve stejné hospodě (hospoda vlevo nahoře) ----------------
+
+        private async Task RefreshMatesAsync()
+        {
+            int n;
+            try
+            {
+                n = (await PubMates.GetAsync()).Count;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Spolu: {ex.Message}");
+                return;   // bez signálu nechat, co tam bylo
+            }
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                MatesCountLabel.Text = n > 9 ? "9+" : n.ToString();
+                MatesButton.IsVisible = n > 0;
+            });
+        }
+
+        private async void OnMatesTapped(object? sender, TappedEventArgs e) =>
+            await Shell.Current.GoToAsync("//Spolu", new Dictionary<string, object> { ["pubId"] = "", ["back"] = "//MainPage" });
 
         private void OnBadgeChanged() => MainThread.BeginInvokeOnMainThread(ShowBadge);
 
@@ -291,12 +358,17 @@ namespace Dezolati.Pages
                 var note = await ReleaseNotes.PendingForCurrentAsync();
                 if (note == null) return;
 
-                var text = note.Text.Length > 700 ? note.Text[..700] + "…" : note.Text;
-                const string all = "Všechny novinky";
-                var choice = await Listek.ShowAsync(this, $"Co je nového ve verzi {AppInfo.Current.VersionString}", text,
-                    ("Super", PencilVariant.Primary),
-                    (all, PencilVariant.Secondary));
-                if (choice == all)
+                var text = note.Text;   // celé – lístek se posouvá
+                const string all = "Všechny novinky", how = "Ukázat, jak to funguje";
+                var tutorial = Tutorial.For(AppInfo.Current.VersionString);
+                var choice = tutorial != null
+                    ? await Listek.ShowAsync(this, $"Co je nového ve verzi {AppInfo.Current.VersionString}", text,
+                        (how, PencilVariant.Primary), ("Super", PencilVariant.Secondary), (all, PencilVariant.Secondary))
+                    : await Listek.ShowAsync(this, $"Co je nového ve verzi {AppInfo.Current.VersionString}", text,
+                        ("Super", PencilVariant.Primary), (all, PencilVariant.Secondary));
+                if (choice == how && tutorial != null)
+                    await TutorialView.ShowAsync(this, tutorial);
+                else if (choice == all)
                     await Shell.Current.GoToAsync("//Novinky", new Dictionary<string, object> { ["back"] = "//MainPage" });
             }
             catch (Exception ex)
@@ -320,8 +392,12 @@ namespace Dezolati.Pages
 
             try
             {
-                await UserSession.EnsureReadyAsync(); // profil je v paměti, čte se jen poprvé
+                await UserSession.EnsureReadyAsync(); // profil je v paměti (z telefonu hned, ze serveru na pozadí)
                 var day = UserSession.CurrentPubDay;
+
+                // hned ukázat, co je v telefonu – na slabém signálu se síť může táhnout desítky vteřin
+                if (LocalCache.LoadDaily(userId, day) is { } cachedDay && !LocalCache.IsFresh(userId, day))
+                    RenderWithPending(userId, day, cachedDay, offline: false);
 
                 // nejdřív zkusit odeslat, co čeká ve frontě (sítové chyby si řeší sama)
                 await DrinkQueue.FlushAsync(userId);
@@ -354,12 +430,14 @@ namespace Dezolati.Pages
                 }
 
                 RenderWithPending(userId, day, today, offline);
+                _ = RefreshMatesAsync();
             }
             catch (Exception ex)
             {
                 // i při chybě ukázat aspoň poslední známý stav + co čeká ve frontě
-                if (TryRenderFromCache(userId)) SouhrnLabel.Text += "\n(nepodařilo se načíst ze serveru)";
+                if (TryRenderFromCache(userId)) SouhrnLabel.Text = (SouhrnLabel.Text + "\n(nepodařilo se načíst ze serveru)").TrimStart('\n');
                 else SouhrnLabel.Text = "Lístek se nepodařilo načíst.";
+                SouhrnLabel.IsVisible = true;
 
                 if (!Net.IsNetworkError(ex))
                     await Listek.AlertAsync(this, "Chyba", "Chyba při načítání dat: " + ex.Message);
@@ -401,21 +479,20 @@ namespace Dezolati.Pages
             lastPending = pendingCount;
             lastOffline = offline;
 
-            var text = pivo + vino + panaky + michacky == 0
-                ? "Zatím čistý lístek."
-                : "Dnes: " + Cz.Souhrn(pivo, vino, panaky, michacky);
-
+            souhrnEmpty = pivo + vino + panaky + michacky == 0;
             // kde sedím (poslední zápis dneška, z telefonu)
-            if (AuthSession.Uid is string uid && PushService.LastPubName(uid, shownDay) is string pub)
-                text += $"\n📍 {(pub == "doma" ? "Doma" : pub)}";
+            souhrnPlace = AuthSession.Uid is string uid && PushService.LastPubName(uid, shownDay) is string pub
+                ? (pub == "doma" ? "Doma" : pub) + (PlaceOverride.ActiveFor(shownDay) ? " ✎" : "") : null;   // ✎ = vybráno ručně
+            souhrnStatus = pendingCount > 0 ? $"({Cz.Plural(pendingCount, "zápis čeká", "zápisy čekají", "zápisů čeká")} na signál)"
+                : offline ? "(bez signálu)" : null;
+            UpdatePromile();   // poskládá souhrn
 
-            if (pendingCount > 0)
-                text += $"\n({Cz.Plural(pendingCount, "zápis čeká", "zápisy čekají", "zápisů čeká")} na signál)";
-            else if (offline)
-                text += "\n(bez signálu)";
-
-            SouhrnLabel.Text = text;
-            UpdatePromile();
+            // počet malým písmem u názvu (souhrn „Dnes: …“ už na lístku není)
+            static string N(int n) => n > 0 ? n.ToString() : "";
+            PivoCount.Text = N(pivo);
+            VinoCount.Text = N(vino);
+            PanakyCount.Text = N(panaky);
+            MichackyCount.Text = N(michacky);
 
             // pevný seed = čárky vypadají pokaždé stejně, neskáčou při každém načtení;
             // „šejdr“ (natočení, posun) a mokrá kolečka podle dne – celý den stejné, zítra jiné
@@ -432,7 +509,7 @@ namespace Dezolati.Pages
         private void DrawCarky(GraphicsView view, int count, DateTime day, int kind)
         {
             var width = view.Width > 0 ? view.Width
-                : DeviceDisplay.Current.MainDisplayInfo.Width / DeviceDisplay.Current.MainDisplayInfo.Density - 90;
+                : DeviceDisplay.Current.MainDisplayInfo.Width / DeviceDisplay.Current.MainDisplayInfo.Density - 200;   // čárky jsou vedle názvu
             view.Drawable = new CarkyDrawable { Count = count, Day = day, Kind = kind };
             view.HeightRequest = CarkyDrawable.HeightFor(count, width);
             view.Invalidate();
@@ -465,7 +542,8 @@ namespace Dezolati.Pages
             var gap = Math.Clamp((avail - natural) / 4, 0, MaxRowGap);
             if (Math.Abs(gap - rowGap) < 1) return;
             rowGap = gap;
-            VinoHeader.Margin = PanakyHeader.Margin = MichackyHeader.Margin = new Thickness(0, gap, 0, -3);
+            VinoHeader.Margin = PanakyHeader.Margin = MichackyHeader.Margin = new Thickness(0, gap, 0, 0);
+            Vino.Margin = Panaky.Margin = Michacky.Margin = new Thickness(0, gap + 4, 5, 2);
             RowsHint.Margin = new Thickness(0, 12 + gap, 0, 0);
         }
 

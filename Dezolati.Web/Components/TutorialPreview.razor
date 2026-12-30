@@ -1,0 +1,64 @@
+@namespace Dezolati.Web.Components
+@* Náhled k lístku tutoriálu (Services/Tutorial.cs) – stejné jako Controls/TutorialView.cs v appce. *@
+<div class="tut-preview">
+    @switch (Kind)
+    {
+        case "pub":
+            <div class="tut-pub">
+                <svg width="75" height="70" viewBox="0 0 75 70" aria-hidden="true">
+                    @((MarkupString)SceneKit.ToSvg(PubIcon.Build()))
+                    <text x="@F(PubIcon.BoardX)" y="@F(PubIcon.BoardY)" text-anchor="middle" dominant-baseline="central"
+                          font-family="CaveatBold, Caveat, cursive" font-size="8.2" fill="#1E1E2A">HOSPODA</text>
+                </svg>
+                <span class="mates-badge">3</span>
+            </div>
+            <div class="small soft center">3 kámoši sedí s tebou</div>
+            break;
+        case "friends":
+            <div class="field-label ink-pencil" style="margin:0"><u>U Peťky</u><span class="small soft">&nbsp; (i ty)</span></div>
+            <div class="small soft">dohromady 11 piv, 3 panáky</div>
+            <div><span class="heading-inline">🍺 Denda</span><span class="small soft">&nbsp; (před 20 min)</span></div>
+            <div><span class="heading-inline">🥃 Figo</span><span class="small soft">&nbsp; (před 5 min)</span></div>
+            <div class="field-label" style="margin-top:6px">Teď nepijí</div>
+            <div class="heading-inline">Arthur</div>
+            break;
+        case "best":
+            <div class="small soft">🏆 Nejvíc piješ s: <span style="color:var(--ink)">Denda 14 · Figo 9 · Bílas 6</span></div>
+            <div><span class="heading-inline">🥇 Denda</span><span class="small soft">&nbsp; (14 večerů)</span></div>
+            <div><span class="heading-inline">🥈 Figo</span><span class="small soft">&nbsp; (9 večerů)</span></div>
+            <div><span class="heading-inline">🥉 Bílas</span><span class="small soft">&nbsp; (6 večerů)</span></div>
+            break;
+        case "place":
+            <div class="small soft center">📍 U Peťky ✎ · ≈ 0,8 ‰</div>
+            <div class="tut-chip on">U Peťky · 20 m</div>
+            <div class="tut-chip">Vybrat na mapě…</div>
+            break;
+        case "aerial":
+            <div class="center"><span class="tut-pill">🗺️ Mapa</span> &nbsp;⇄&nbsp; <span class="tut-pill">✈️ Letecká</span></div>
+            <div class="small soft center">© ČÚZK · © Esri</div>
+            break;
+        case "misc":
+            <div class="small soft center">🌍 Wien · Salzburg · Bayern… hospody i venku</div>
+            <div><span class="heading-inline">1. Denda ⠿</span><span class="small soft">&nbsp; (podrž a přetáhni)</span></div>
+            <div><span class="heading-inline">2. Figo ⠿</span></div>
+            break;
+        default:
+            <div class="small soft center">📍 U Peťky · ≈ 0,8 ‰ · střízlivý ve 2:30</div>
+            <div class="tut-rows">
+                @foreach (var (name, count, kind) in new[] { ("Pívo", 7, 0), ("Panáky", 2, 2) })
+                {
+                    var th = TallyScene.HeightFor(count, 160);
+                    <div class="heading">@name<span class="small soft tally-count">@count</span></div>
+                    <svg width="160" height="@F(th)" viewBox="0 0 160 @F(th)" style="margin-top:4px" aria-hidden="true">
+                        @((MarkupString)SceneKit.ToSvg(TallyScene.Build(count, 160, new DateTime(2026, 12, 31), kind)))
+                    </svg>
+                }
+            </div>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    private static string F(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

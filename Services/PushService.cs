@@ -186,7 +186,7 @@ namespace Dezolati.Services
                 var loc = await Geolocation.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.Best, TimeSpan.FromSeconds(10)))
                           ?? await Geolocation.GetLastKnownLocationAsync();
                 if (loc == null) return null;
-                LastLocation.Remember(loc.Latitude, loc.Longitude);
+                LastLocation.Remember(loc.Latitude, loc.Longitude, loc.Accuracy);
                 return (loc.Latitude, loc.Longitude, loc.Accuracy);
             }
             catch
@@ -209,7 +209,9 @@ namespace Dezolati.Services
                         new GeolocationRequest(GeolocationAccuracy.Medium, TimeSpan.FromSeconds(4))) ?? loc;
                 if (loc == null) return PlaceInfo.Unknown;
 
-                LastLocation.Remember(loc.Latitude, loc.Longitude);
+                LastLocation.Remember(loc.Latitude, loc.Longitude, loc.Accuracy);
+                // poloha „lítá“ (v hospodě, slabé GPS) → podle ní nic nepoznávat; zápis vezme místo z předchozího
+                if (loc.Accuracy is double acc && acc > LastLocation.MaxPlaceAccuracy) return PlaceInfo.Unknown;
                 // doma / venku: poloha se hodí kámošům na mapu (jen při hlášení „I kde“)
                 // domov má přednost před hospodou vedle (ruční oprava na lístku to přebije)
                 var homeDist = HomePlace.Location is { } home ? PubCatalog.DistanceMeters(loc.Latitude, loc.Longitude, home.Lat, home.Lon) : double.MaxValue;

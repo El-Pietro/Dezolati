@@ -311,9 +311,64 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* čárky propiskou (SVG, Services/Carky.cs) */
 .carky-svg { display: block; max-width: 100%; height: auto; margin: 0 5px 2px; pointer-events: none; }
-.tally-row .heading { margin-bottom: -3px; }
-.tally-rows { display: flex; flex-direction: column; flex: 1; margin-top: 8px; }
-.tally-gap { flex: 1 1 0; max-height: 40px; }
+/* název vlevo, čárky vedle – mřížka, aby všechny čárky začínaly pod sebou; mezery (max. 40 px) podle místa */
+.tally-rows {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto minmax(0, 40px) auto minmax(0, 40px) auto minmax(0, 40px) auto minmax(0, 40px) auto;
+    column-gap: 14px;
+    align-content: start;
+    flex: 1;
+    margin-top: 8px;
+}
+.tally-row { display: contents; }
+.tally-row .heading { white-space: nowrap; cursor: pointer; }
+.tally-row .carky-svg { margin: 4px 5px 2px 0; pointer-events: auto; cursor: pointer; }
+.tally-count { padding: 0 12px 0 6px; }   /* Caveat přesahuje box → místo navíc, jinak se ořízne */
+.tally-gap { grid-column: 1 / -1; }
+.tally-hint { grid-column: 1 / -1; margin-top: 12px; }
+
+/* tutoriál k novinkám: náhled jako výstřižek papíru */
+.tut-preview { border: 1.5px solid #C9B98F; border-radius: 8px; background: #FAF9EA; padding: 8px 12px; margin: 0 0 4px; text-align: left; }
+.tut-pub { position: relative; width: 82px; height: 76px; margin: 0 auto; }
+.tut-pub svg { position: absolute; left: 0; bottom: 0; transform: rotate(-9deg); }
+.tut-pub .mates-badge { position: absolute; right: 0; top: 0; }
+/* šipky: počítadlo */
+.darts-row.on { background: #E9D8BE; border-radius: 6px; }
+.darts-display { border: 1.5px solid #C9B98F; border-radius: 10px; background: #FAF9EA; padding: 2px 10px; }
+.darts-total { font-size: var(--f-title); text-align: center; line-height: 1.15; }
+.darts-keys { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.darts-keys .pencil { height: 52px; font-size: 26px; }
+.dartboard { display: block; width: 100%; max-width: 360px; margin: 0 auto; cursor: crosshair; touch-action: manipulation; }
+/* šipky na jeden lístek bez posouvání: klávesnice / terč zabere, co zbyde */
+.listek.darts > .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.listek.darts .darts-keys { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(34px, 1fr); }
+.listek.darts .darts-keys .pencil { height: 100%; max-height: 64px; font-size: clamp(18px, 4.5vh, 26px); }
+.listek.darts .dartboard { flex: 1 1 0; min-height: 140px; height: auto; max-width: none; }
+.listek.darts .title { margin-bottom: 0; }
+
+/* hráči ve hrách: podržet a přetáhnout */
+.player-row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 6px; transition: background .15s; }
+.player-row.dragging { background: #E9D8BE; box-shadow: 0 3px 8px rgba(0, 0, 0, .25); }
+.player-row .grip { color: var(--ink-soft); font-size: 22px; padding: 0 6px; cursor: grab; }
+.tut-rows { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
+.tut-chip { border: 1.5px solid #C9B98F; border-radius: 14px; background: #ECECE0; padding: 2px 10px; margin: 4px 0; text-align: center; font-size: var(--f-body); }
+.tut-chip.on { border-color: #6B3E1E; background: #E9D8BE; }
+.tut-pill { display: inline-block; border: 1.5px solid #6B3E1E; border-radius: 16px; background: var(--paper); padding: 1px 10px; font-size: 20px; }
+
+/* Sedíme spolu: kartička kámoše */
+.mate-card { border: 1.5px solid #C9B98F; border-radius: 10px; background: #FAF9EA; padding: 6px 12px 8px; cursor: pointer; }
+.mate-tally { display: flex; align-items: flex-start; gap: 6px; }
+.mate-tally > span { margin-top: 8px; font-size: 16px; }
+.mate-tally .carky-svg { margin: 0; }
+
+/* hospoda vlevo nahoře na lístku: kámoši ve stejné hospodě */
+.listek.wet > .mates { position: absolute; left: 8px; top: 2px; width: 82px; height: 76px; cursor: pointer; z-index: 2; }
+.mates svg { position: absolute; left: 0; bottom: 0; transform: rotate(-9deg); }
+.mates-badge {
+    position: absolute; right: 0; top: 0; width: 24px; height: 24px; border-radius: 50%;
+    background: #6B3E1E; color: #F5F5DC; font: 600 13px/24px system-ui, sans-serif; text-align: center;
+}
 
 .bottombar {
     display: grid;
@@ -389,7 +444,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .note .heading { text-align: center; }
 .note .body { text-align: center; white-space: pre-line; overflow-y: auto; min-height: 0; flex: 0 1 auto; }
-.note > :not(.body) { flex-shrink: 0; }   /* dlouhé novinky se posouvají, nadpis a tlačítka zůstanou */
+.note > :not(.body) { flex-shrink: 0; }
+/* obsah lístku: při dalším kroku se prolne (@key), papír zůstane */
+.note-inner { display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 0 1 auto; animation: fade .18s ease-out; }
+.note .note-inner { flex-shrink: 1; }
+.note-inner > :not(.body) { flex-shrink: 0; }   /* dlouhé novinky se posouvají, nadpis a tlačítka zůstanou */
 @keyframes fade { from { opacity: 0; } }
 @keyframes drop { from { transform: rotate(-1.5deg) translateY(-14px); opacity: 0; } }
 
@@ -468,6 +527,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .grow-1 { flex: 1; min-width: 0; }
 .friend-name { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heading-inline { font-size: var(--f-heading); }
+.friend-sub { margin-top: -6px; line-height: 1.1; }
+.group-head { margin-top: 10px; }
+.group-head.ink-pencil { color: #6B3E1E; }
 .cheer-buttons { display: flex; gap: 3px; }
 .pencil.emoji-btn { width: 44px; min-width: 44px; height: 38px; font-size: 17px; padding: 0; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .ink-link { cursor: pointer; text-decoration: underline; color: var(--ink); }
@@ -511,6 +573,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
     box-shadow: 3px 5px 10px rgba(0, 0, 0, .5);
 }
 .map-frame .map { position: absolute; inset: 5px; border-radius: 1px; z-index: 0; isolation: isolate; }
+/* přepínač letecká / základní mapa (vlevo dole, atribuce je vpravo) */
+.aerial-btn {
+    position: absolute; left: 12px; bottom: 12px; z-index: 2;
+    background: var(--paper); border: 1.5px solid #6B3E1E; border-radius: 16px;
+    padding: 2px 12px; font: 20px "Caveat", cursive; color: var(--ink); cursor: pointer;
+}
 .map-hint {
     position: absolute;
     top: 12px;

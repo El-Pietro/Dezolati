@@ -95,11 +95,15 @@
                             </Label.GestureRecognizers>
                         </Label>
                     </Grid>
-                    <Grid ColumnDefinitions="*, *" ColumnSpacing="10">
+                    <!-- Ručně = GPS se na místo nepoužije (komu v hospodě lítá poloha), místo se vybírá na lístku -->
+                    <Grid ColumnDefinitions="*, *, *" ColumnSpacing="8">
                         <controls:PencilButton x:Name="DetectOn" Grid.Column="0" Text="Poznávat" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                                CommandParameter="1" Clicked="OnDetectClicked" />
-                        <controls:PencilButton x:Name="DetectOff" Grid.Column="1" Text="Nepoznávat" Variant="Secondary"
+                        <controls:PencilButton x:Name="DetectManual" Grid.Column="1" Text="Ručně" Variant="Secondary"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                               CommandParameter="m" Clicked="OnDetectClicked" />
+                        <controls:PencilButton x:Name="DetectOff" Grid.Column="2" Text="Nepoznávat" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                                CommandParameter="0" Clicked="OnDetectClicked" />
                     </Grid>
@@ -213,6 +217,9 @@
                                            IsVisible="False" Clicked="OnUsageClicked" />
                     <controls:PencilButton x:Name="OsmButton" Text="Návrhy do OSM" Variant="Secondary"
                                            IsVisible="False" Clicked="OnOsmClicked" />
+                    <!-- jednorázově: společné večery ze starých zápisů (Nejlepší přátelé) -->
+                    <controls:PencilButton x:Name="TogetherButton" Text="Dopočítat společné večery" Variant="Secondary"
+                                           IsVisible="False" Clicked="OnTogetherClicked" />
 
                     <!-- sníh / konfety – jen když běží event -->
                     <VerticalStackLayout x:Name="SnowBox" IsVisible="False" Spacing="4" Margin="0,8,0,0">

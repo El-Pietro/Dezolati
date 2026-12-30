@@ -56,6 +56,7 @@ namespace Dezolati.Services
         public const double EdgeX = 312;           // konec pultu
         public const double FloorY = 384;
         public const double StartX = 40, PushMax = 112;
+        private const double Sensitivity = 0.7;   // rychlost prstu → rychlost krýglu (1 = dřívější chování)
         private const double Gravity = 1400;
 
         public enum Phase { Ready, Pushing, Sliding, Falling, Done }
@@ -126,7 +127,8 @@ namespace Dezolati.Services
                 State = Phase.Ready;
                 return;
             }
-            V = Math.Min(v, 1700);
+            // citlivost: stejné švihnutí pošle krýgl kratší kus (dřív letěl i po lehkém dotyku)
+            V = Math.Min(v * Sensitivity, 1700);
             State = Phase.Sliding;
         }
 

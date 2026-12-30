@@ -52,6 +52,8 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
         MonthsToggle.Text = "(ukázat)";
         SpendBox.IsVisible = PlacesBox.IsVisible = PubsBox.IsVisible = false;
         isMe = userId == AuthSession.Uid;
+        TogetherLabel.IsVisible = false;
+        if (!isMe && userId is string tuid) _ = ShowTogetherAsync(tuid);
         RemoveFriendButton.IsVisible = MaskButton.IsVisible = AliasBox.IsVisible = !string.IsNullOrEmpty(userId) && !isMe;
         RenderMaskButton();
         RenderAlias();
@@ -448,6 +450,22 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
     }
 
     /// <summary>„Teď sedí: U Peťky (před 40 min)“ – jen když tam zapisoval v posledních 3 hodinách.</summary>
+    /// <summary>„🍻 Spolu jste pili 14 večerů, naposledy 28. 12.“</summary>
+    private async Task ShowTogetherAsync(string uid)
+    {
+        try
+        {
+            var map = await Together.GetAsync();
+            if (uid != userId || !map.TryGetValue(uid, out var t)) return;
+            TogetherLabel.Text = $"🍻 Spolu jste pili {Together.Evenings(t.Count)}" + (t.Last is DateTime l ? $", naposledy {l:d. M.}" : "");
+            TogetherLabel.IsVisible = true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Společné večery: {ex.Message}");
+        }
+    }
+
     private void ShowNow(UserStats stats, bool isMe)
     {
         // promile kámoše (u sebe je na lístku)

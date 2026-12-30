@@ -20,6 +20,16 @@ public partial class Zapis : ContentPage
         // výchozí zápis podle typu píče: pivopíč = 1 pivo, vínopíč = 1 víno (2 dcl), tvrdopíč = 1 panák
         SetDefaults(UserSession.Profile?.DrinkerType);
 
+        // u každého druhu malým: kdy jsem si ho dnes zapsal naposledy
+        if (AuthSession.Uid is string uid)
+        {
+            var last = Promile.LastByKind(uid, UserSession.CurrentPubDay);
+            PivoAgo.Text = Promile.AgoText(last.Pivo);
+            VinoAgo.Text = Promile.AgoText(last.Vino);
+            PanakyAgo.Text = Promile.AgoText(last.Panaky);
+            MichackyAgo.Text = Promile.AgoText(last.Michacky);
+        }
+
         var userId = AuthSession.Uid;
         if (userId == null) return;
 

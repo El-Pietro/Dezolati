@@ -21,6 +21,8 @@
 
     <div class="map-frame">
         <div id="dzmap" class="map"></div>
+        @* přepínač letecká / základní mapa *@
+        <button class="aerial-btn" @onclick="ToggleAerial">@(aerial ? "🗺️ Mapa" : "✈️ Letecká")</button>
         @if (hint != null)
         {
             <div class="map-hint">@hint</div>
@@ -165,6 +167,14 @@
     private string addName = "", addKind = "pub";
 
     private bool onlyFav = Preferences.Get("map_only_fav", false);
+    private bool aerial = Preferences.Get("map_aerial", false);
+
+    private async Task ToggleAerial()
+    {
+        aerial = !aerial;
+        Preferences.Set("map_aerial", aerial);
+        await JS.InvokeVoidAsync("dzMap.setAerial", aerial);
+    }
     private bool showClosed = Preferences.Get("map_show_closed", true);
     private HashSet<string> kinds = new((Preferences.Get("map_kinds", "pub,bar,restaurant,biergarten") ?? "")
         .Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -189,12 +199,14 @@
         if (!firstRender || AuthSession.Uid == null) return;
         self = DotNetObjectReference.Create(this);
 
-        // výchozí pohled: Brno (domov, když je nastavený)
+        // výchozí pohled: kde jsem byl naposledy, jinak domov, jinak Brno (bez čekání na polohu a síť)
         var (lat, lon, zoom) = (49.1951, 16.6068, 13);
         if (HomePlace.Location is { } h) (lat, lon, zoom) = (h.Lat, h.Lon, mode == Mode.Home ? 17 : 15);
+        if (mode == Mode.Normal && LastLocation.Get(TimeSpan.FromDays(60)) is { } ll) (lat, lon, zoom) = (ll.Lat, ll.Lon, 15);
         if (FocusLat is double fl && FocusLon is double fo) (lat, lon, zoom) = (fl, fo, 17);
         if (mode == Mode.Pick && MapPick.Start is { } ps) (lat, lon, zoom) = (ps.Lat, ps.Lon, 17);
         await JS.InvokeVoidAsync("dzMap.create", "dzmap", self, lat, lon, zoom);
+        if (aerial) await JS.InvokeVoidAsync("dzMap.setAerial", true);
         await JS.InvokeVoidAsync("dzMap.setFilter", onlyFav, showClosed, kinds.ToArray());
         await ShowHomeAsync();
         await ShowTrhyAsync();
@@ -202,6 +214,8 @@
 
         PubCatalog.Changed += OnCatalogChanged;
         Favorites.Changed += OnCatalogChanged;
+        // poloha hned, souběžně s hospodami
+        centered = mode == Mode.Normal && FocusLat == null ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
         await LoadAsync();
     }
 
@@ -223,7 +237,16 @@
                 if (pub != null) ShowCard(pub, null);
                 await JS.InvokeVoidAsync("dzMap.flyTo", fl, fo, 17);
             }
-            else if (mode == Mode.Normal) await CenterOnMeAsync(silent: true);
+            else if (mode == Mode.Normal)
+            {
+                await centered;
+                if (lastMe is { } me && PubService.Nearest(me.Lat, me.Lon, 60) is { } near)
+                {
+                    // hospody už jsou → nabídnout tu, ve které sedím
+                    ShowCard(near, PubCatalog.DistanceMeters(me.Lat, me.Lon, near.Lat, near.Lon));
+                    StateHasChanged();
+                }
+            }
             _ = ShowFriendsAsync();
         }
         catch (Exception ex)
@@ -484,6 +507,9 @@
 
     // ---------------- poloha ----------------
 
+    private Task centered = Task.CompletedTask;
+    private (double Lat, double Lon)? lastMe;
+
     private async Task CenterOnMeAsync(bool silent)
     {
         var loc = await WebGeo.GetAsync(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(5));
@@ -492,6 +518,7 @@
             if (!silent) await Note.AlertAsync("Bez polohy", WebGeo.Explain(WebGeo.LastError));
             return;
         }
+        lastMe = (l.Lat, l.Lon);
         LastLocation.Remember(l.Lat, l.Lon);
         await JS.InvokeVoidAsync("dzMap.setMe", l.Lat, l.Lon);
         await JS.InvokeVoidAsync("dzMap.flyTo", l.Lat, l.Lon, 17);

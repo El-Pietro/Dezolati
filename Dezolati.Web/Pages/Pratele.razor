@@ -12,16 +12,34 @@
 
         @if (myCheers.Count > 0)
         {
+            @* víc než dva se sbalí na jeden řádek („Bílas, Mates a další 3“), ťuk rozbalí *@
+            var collapsed = !cheersOpen && myCheers.Count > 2;
+            var shown = collapsed ? myCheers.Take(2).ToList() : myCheers;
             <div class="small">
-                Připili si s tebou:
-                @for (var i = 0; i < myCheers.Count; i++)
+                🍻 Připili si s tebou:
+                @for (var i = 0; i < shown.Count; i++)
                 {
-                    var c = myCheers[i];
-                    <a class="ink-link" @onclick="() => OpenFriend(c.FromUid, c.FromNick)">@c.FromNick @c.Emoji</a>@(i < myCheers.Count - 1 ? ", " : "")
+                    var c = shown[i];
+                    <a class="ink-link" @onclick="() => OpenFriend(c.FromUid, c.FromNick)">@c.FromNick@(collapsed ? "" : " " + c.Emoji)</a>@(i < shown.Count - 1 ? ", " : "")
+                }
+                @if (collapsed)
+                {
+                    <span> a </span><a class="ink-link" @onclick="() => cheersOpen = true">další @(myCheers.Count - 2)</a>
                 }
             </div>
         }
 
+        @if (BestOrder().Take(3).ToList() is { Count: > 0 } top)
+        {
+            @* nejlepší přátelé: s kým nejvíc společných večerů; ťuk = celé pořadí *@
+            <div class="small soft" style="cursor:pointer" @onclick="ShowBest">
+                🏆 Nejvíc piješ s:
+                @for (var i = 0; i < top.Count; i++)
+                {
+                    <span style="color:var(--ink)">@top[i].Display</span><span> @together[top[i].UserId].Count@(i < top.Count - 1 ? " · " : "")</span>
+                }
+            </div>
+        }
         <PencilButton Text="@(Pozvani.WaitingCount > 0 ? $"Pozvánky ({Pozvani.WaitingCount} čeká)" : "Pozvánky do hospody")"
                       Variant="@(Pozvani.WaitingCount > 0 ? PencilVariant.Primary : PencilVariant.Secondary)" Small="true"
                       OnClick="@(() => Nav.NavigateTo("pozvanky"))" />
@@ -62,40 +80,32 @@
             <PencilButton Text="Připít všem 🍺" Variant="PencilVariant.Primary" Small="true" Disabled="busy" OnClick="CheerAll" />
         }
 
-        @foreach (var f in Ordered())
+        @* seskupeno: hospody (moje první), doma / jinde, pije a nehlásí kde, pak kdo teď nepije *@
+        @foreach (var g in Groups())
         {
-            drinking.TryGetValue(f.UserId, out var now);
-            <div class="friend-row">
-                <div class="grow-1 friend-name" @onclick="() => OpenFriend(f.UserId, f.Display)">
-                    <span class="heading-inline">@(now != null ? $"{now.Emoji} {f.Display}" : f.Display)</span>
-                    @if (now != null)
-                    {
-                        <span class="small soft">&nbsp; (@(now.PubName ?? "pije"), @FriendsNow.Ago(now.LastDrinkAt))</span>
-                    }
-                </div>
-                @if (now?.SessionId is string session)
+            @if (g.Title != null)
+            {
+                @if (g.PubId != null)
                 {
-                    @if (cheered.TryGetValue(session, out var done))
+                    @* název hospody: ťuk = kdo tam sedí (jako hospoda na lístku); pod ním součet za stůl *@
+                    <div class="field-label group-head ink-pencil"><a class="ink-link" style="color:inherit"
+                        @onclick="@(() => Nav.NavigateTo($"spolu?pub={Uri.EscapeDataString(g.PubId)}&name={Uri.EscapeDataString(g.Title)}&back=pratele"))">@g.Title</a>@if (g.Note != null)
+                        {<span class="small soft">&nbsp; @g.Note</span>}</div>
+                    @if (pubTotals.TryGetValue(g.PubId, out var total) && total != null)
                     {
-                        <span class="small">@done</span>
-                    }
-                    else if (Cheers.Reacted(session))
-                    {
-                        <span class="small">připito ✔</span>
-                    }
-                    else
-                    {
-                        <div class="cheer-buttons">
-                            @foreach (var emoji in Cheers.Emojis)
-                            {
-                                var e = emoji;
-                                <PencilButton Text="@e" Variant="PencilVariant.Secondary" Class="emoji-btn" Disabled="busy"
-                                              OnClick="() => Cheer(now, session, e)" />
-                            }
-                        </div>
+                        <div class="small soft">@total</div>
                     }
                 }
-            </div>
+                else
+                {
+                    <div class="field-label group-head @(g.Soft ? "" : "ink-pencil")">@g.Title@if (g.Note != null)
+                        {<span class="small soft">&nbsp; @g.Note</span>}</div>
+                }
+            }
+            @foreach (var (f, now, suffix) in g.Rows)
+            {
+                @FriendRow(f, now, suffix)
+            }
         }
 
         @if (outgoing.Count > 0)
@@ -172,7 +182,7 @@
     private readonly Dictionary<string, string> cheered = new();   // sezení → „připito 🍺“
     private readonly List<CheerInfo> myCheers = new();
     private string? mySession;
-    private bool loading = true, busy, suggestOpen;
+    private bool loading = true, busy, suggestOpen, cheersOpen;
     private List<FriendSuggestion>? suggestions;
     private readonly HashSet<string> sent = new();
     private Dictionary<string, DirectoryEntry>? directory;
@@ -230,6 +240,7 @@
             loading = false;
             StateHasChanged();
             if (suggestOpen) _ = LoadSuggestionsAsync();
+            _ = InvokeAsync(async () => { try { together = await Together.GetAsync(); StateHasChanged(); } catch { } });
             await LoadNowAsync();
         }
         catch (Exception ex)
@@ -246,6 +257,7 @@
             var all = await FriendsNow.GetAsync(includeMe: true, force: true);
             var me = all.FirstOrDefault(f => f.Uid == AuthSession.Uid);
             drinking = all.Where(f => f.Uid != AuthSession.Uid).GroupBy(f => f.Uid).ToDictionary(g => g.Key, g => g.First());
+            _ = InvokeAsync(LoadPubTotalsAsync);
             myCheers.Clear();
             mySession = me?.SessionId;
             if (me?.SessionId is string session)
@@ -258,10 +270,97 @@
         }
     }
 
-    private IEnumerable<UserModel> Ordered() => friends
-        .OrderBy(f => drinking.ContainsKey(f.UserId) ? 0 : 1)
-        .ThenByDescending(f => drinking.TryGetValue(f.UserId, out var d) ? d.LastDrinkAt : DateTime.MinValue)
-        .ThenBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase);
+    private Dictionary<string, TogetherInfo> together = new();
+
+    private List<UserModel> BestOrder() => friends.Where(f => together.ContainsKey(f.UserId))
+        .OrderByDescending(f => together[f.UserId].Count).ThenBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    private async Task ShowBest()
+    {
+        var list = BestOrder();
+        if (list.Count == 0) return;
+        var text = string.Join("\n", list.Select((f, i) => $"{Together.Medal(i)}{f.Display} – {Together.Evenings(together[f.UserId].Count)}"));
+        await Note.AlertAsync("S kým nejvíc piješ",
+            text + "\n\n(společný večer = ten den jste oba pili ve stejné hospodě nebo kousek od sebe)", "Na zdraví!");
+    }
+
+    private sealed record FriendGroup(string? Title, string? Note, bool Soft, List<(UserModel F, DrinkingFriend? Now, string? Suffix)> Rows, string? PubId = null);
+
+    // hospoda → „dohromady 14 piv, …“ (serverová počítadla Users.Tally*, bez čtení navíc)
+    private readonly Dictionary<string, string?> pubTotals = new();
+
+    private async Task LoadPubTotalsAsync()
+    {
+        try
+        {
+            foreach (var id in drinking.Values.Where(d => d.PubId != null).Select(d => d.PubId!).Distinct())
+                pubTotals[id] = await PubMates.TotalAsync(id);
+            StateHasChanged();
+        }
+        catch { }
+    }
+
+    private List<FriendGroup> Groups()
+    {
+        var myPub = PubMates.MyPub();
+        DrinkingFriend D(UserModel f) => drinking[f.UserId];
+        var drinkingFriends = friends.Where(f => drinking.ContainsKey(f.UserId)).OrderByDescending(f => D(f).LastDrinkAt).ToList();
+        var groups = new List<FriendGroup>();
+        foreach (var g in drinkingFriends.Where(f => D(f).PubId != null).GroupBy(f => D(f).PubId!)
+                     .OrderBy(g => g.Key == myPub?.Id ? 0 : 1).ThenByDescending(g => g.Count()).ThenByDescending(g => D(g.First()).LastDrinkAt))
+            groups.Add(new(D(g.First()).PubName ?? "Hospoda", g.Key == myPub?.Id ? "(i ty)" : null, false,
+                g.Select(f => (f, (DrinkingFriend?)D(f), (string?)FriendsNow.Ago(D(f).LastDrinkAt))).ToList(), g.Key));
+        var elsewhere = drinkingFriends.Where(f => D(f).PubId == null && D(f).PubName != null).ToList();
+        if (elsewhere.Count > 0)
+            groups.Add(new("🏠 Doma a jinde", null, false,
+                elsewhere.Select(f => (f, (DrinkingFriend?)D(f), (string?)$"{D(f).PubName} · {FriendsNow.Ago(D(f).LastDrinkAt)}")).ToList()));
+        var hidden = drinkingFriends.Where(f => D(f).PubName == null).ToList();
+        if (hidden.Count > 0)
+            groups.Add(new("🍻 Pije, nehlásí kde", null, false,
+                hidden.Select(f => (f, (DrinkingFriend?)D(f), (string?)FriendsNow.Ago(D(f).LastDrinkAt))).ToList()));
+        var rest = friends.Where(f => !drinking.ContainsKey(f.UserId)).OrderBy(f => f.Display, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (rest.Count > 0)
+            groups.Add(new(drinkingFriends.Count > 0 ? "Teď nepijí" : null, null, true,
+                rest.Select(f => (f, (DrinkingFriend?)null, (string?)null)).ToList()));
+        return groups;
+    }
+
+    /// <summary>Řádek kámoše: „🍺 Jméno (před 20 min)“ + reakce na běžící sezení; ťuk na jméno = statistiky.</summary>
+    private RenderFragment FriendRow(UserModel f, DrinkingFriend? now, string? suffix) => __builder =>
+    {
+            <div class="friend-row">
+                <div class="grow-1 friend-name" @onclick="() => OpenFriend(f.UserId, f.Display)">
+                    @* jméno velké, pod ním malým „před 20 min“ *@
+                    <div class="heading-inline friend-name">@(now != null ? $"{now.Emoji} {f.Display}" : f.Display)</div>
+                    @if (now != null && suffix != null)
+                    {
+                        <div class="small soft friend-sub">@suffix</div>
+                    }
+                </div>
+                @if (now?.SessionId is string session)
+                {
+                    @if (cheered.TryGetValue(session, out var done))
+                    {
+                        <span class="small">@done</span>
+                    }
+                    else if (Cheers.Reacted(session))
+                    {
+                        <span class="small">připito ✔</span>
+                    }
+                    else
+                    {
+                        <div class="cheer-buttons">
+                            @foreach (var emoji in Cheers.Emojis)
+                            {
+                                var e = emoji;
+                                <PencilButton Text="@e" Variant="PencilVariant.Secondary" Class="emoji-btn" Disabled="busy"
+                                              OnClick="() => Cheer(now, session, e)" />
+                            }
+                        </div>
+                    }
+                }
+            </div>
+    };
 
     private void OnCheerReceived(CheerInfo cheer, string sessionId) => InvokeAsync(() =>
     {
@@ -290,8 +389,9 @@
         {
             foreach (var d in Uncheered())
             {
-                var ok = await Cheers.SendAsync(d.Uid, d.SessionId!, "🍺");
-                cheered[d.SessionId!] = ok ? "připito 🍺" : "připito ✔";
+                var emoji = Cheers.Emojis.Contains(d.Emoji) ? d.Emoji : "🍺";   // tím, co pije
+                var ok = await Cheers.SendAsync(d.Uid, d.SessionId!, emoji);
+                cheered[d.SessionId!] = ok ? $"připito {emoji}" : "připito ✔";
             }
         }
         catch (Exception ex)

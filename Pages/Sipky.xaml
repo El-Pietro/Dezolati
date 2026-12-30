@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:Dezolati.Controls"
@@ -12,38 +12,56 @@
                                HorizontalOptions="Start" Margin="{DynamicResource TopBarMargin}" Clicked="OnZpetClicked" />
 
         <Border Grid.Row="1" Style="{StaticResource Listek}">
-            <ScrollView>
-                <VerticalStackLayout Spacing="6">
-                    <Label x:Name="TitleLabel" Text="Šipky" Style="{StaticResource Title}" />
+            <!-- všechno na jeden lístek bez posouvání: klávesnice / terč zabere, co zbyde (Sipky.FitKeys) -->
+            <Grid RowDefinitions="Auto, Auto, Auto, Auto, Auto, *, Auto" RowSpacing="4">
+                <Label Grid.Row="0" x:Name="TitleLabel" Text="Šipky" Style="{StaticResource Title}" Margin="0" />
 
-                    <!-- tabulka: kolik zbývá, průměr na 3 šipky -->
-                    <VerticalStackLayout x:Name="Board" Spacing="2" />
+                <!-- tabulka: kolik zbývá, průměr na 3 šipky -->
+                <VerticalStackLayout Grid.Row="1" x:Name="Board" Spacing="0" />
 
-                    <Label x:Name="InfoLabel" Style="{StaticResource FieldLabel}" HorizontalTextAlignment="Center" Margin="0,8,0,0" />
-                    <Label x:Name="TurnLabel" Style="{StaticResource Heading}" HorizontalTextAlignment="Center" />
-                    <Label x:Name="CheckoutLabel" Style="{StaticResource Small}" HorizontalTextAlignment="Center" />
+                <Label Grid.Row="2" x:Name="InfoLabel" Style="{StaticResource FieldLabel}" HorizontalTextAlignment="Center" Margin="0" IsVisible="False" />
+                <Label Grid.Row="3" x:Name="TurnLabel" Style="{StaticResource Heading}" HorizontalTextAlignment="Center" />
+                <!-- od 180 dolů: čím zavřít -->
+                <Label Grid.Row="4" x:Name="CheckoutLabel" Style="{StaticResource Heading}" TextColor="{StaticResource Pencil}" HorizontalTextAlignment="Center" IsVisible="False" />
 
-                    <VerticalStackLayout x:Name="InputBox" Spacing="6">
-                        <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
-                            <Entry x:Name="PointsEntry" Placeholder="Body za 3 šipky" Keyboard="Numeric" MaxLength="3"
-                                   ReturnType="Done" Completed="OnSubmitClicked" />
-                            <controls:PencilButton Grid.Column="1" Text="Zapsat" Variant="Primary" WidthRequest="120"
-                                                   Clicked="OnSubmitClicked" />
-                        </Grid>
-                        <!-- rychlé hodnoty -->
-                        <Grid x:Name="QuickGrid" ColumnDefinitions="*, *, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="6" RowSpacing="6" />
-                    </VerticalStackLayout>
-
-                    <Grid ColumnDefinitions="*, *" ColumnSpacing="10" Margin="0,10,0,0">
-                        <controls:PencilButton x:Name="UndoButton" Text="Zpět o hod" Variant="Secondary"
+                <!-- počítadlo: kolik hodil (spočítá si sám), velké číslo + klávesnice; 🧮 = terč -->
+                <Grid Grid.Row="5" x:Name="InputBox" RowDefinitions="Auto, *, Auto, Auto" RowSpacing="6">
+                    <Border Grid.Row="0" Stroke="{StaticResource PencilFaint}" StrokeThickness="1.5" StrokeShape="RoundRectangle 10"
+                            BackgroundColor="#FAF9EA" Padding="10,0">
+                        <VerticalStackLayout Spacing="0">
+                            <Label x:Name="EntryDisplay" Text="0" FontFamily="Caveat" FontSize="{DynamicResource FontTitle}"
+                                   TextColor="{StaticResource Ink}" HorizontalTextAlignment="Center" Padding="3,0,12,0" />
+                            <Label x:Name="ExprLabel" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}"
+                                   HorizontalTextAlignment="Center" IsVisible="False" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Grid Grid.Row="1" x:Name="KeyGrid" ColumnDefinitions="*, *, *" RowDefinitions="*, *, *, *" ColumnSpacing="6" RowSpacing="6" />
+                    <!-- 🧮 = terč: ťukni, kam šipka letěla (Services/DartBoard.cs); doporučené zavření podbarvené -->
+                    <GraphicsView Grid.Row="1" x:Name="BoardView" IsVisible="False" />
+                    <Grid Grid.Row="2" x:Name="BoardKeys" ColumnDefinitions="*, *" ColumnSpacing="8" IsVisible="False">
+                        <controls:PencilButton x:Name="MissButton" Text="Mimo (0)" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
-                                               Clicked="OnUndoClicked" />
-                        <controls:PencilButton Grid.Column="1" Text="Konec hry" Variant="Danger"
+                                               Clicked="OnMissClicked" />
+                        <controls:PencilButton Grid.Column="1" Text="⌫" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
-                                               Clicked="OnEndClicked" />
+                                               Clicked="OnBoardBackClicked" />
                     </Grid>
-                </VerticalStackLayout>
-            </ScrollView>
+                    <Grid Grid.Row="3" ColumnDefinitions="*, Auto" ColumnSpacing="8">
+                        <controls:PencilButton x:Name="SubmitButton" Text="Zapsat" Variant="Primary" Clicked="OnSubmitClicked" />
+                        <controls:PencilButton x:Name="CalcButton" Grid.Column="1" Text="🧮" Variant="Secondary" WidthRequest="70"
+                                               Clicked="OnCalcClicked" />
+                    </Grid>
+                </Grid>
+
+                <Grid Grid.Row="6" ColumnDefinitions="*, *" ColumnSpacing="10" Margin="0,4,0,0">
+                    <controls:PencilButton x:Name="UndoButton" Text="Zpět o hod" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnUndoClicked" />
+                    <controls:PencilButton Grid.Column="1" Text="Konec hry" Variant="Danger"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnEndClicked" />
+                </Grid>
+            </Grid>
         </Border>
     </Grid>
 </ContentPage>

@@ -1,0 +1,57 @@
+@namespace Dezolati.Web.Pages
+@page "/novinky"
+@inject NavigationManager Nav
+
+@* Co je nového (Pages/Novinky v appce): popisy vydání z GitHubu. *@
+<BackBar To="nastaveni" />
+
+<div class="listek grow">
+    <div class="stack" style="overflow-y:auto">
+        <div class="title">Co je nového</div>
+        <div class="small center">Máš verzi @AppUpdater.CurrentVersion.ToString(2)</div>
+        @if (Tutorial.Latest() is var (ver, steps))
+        {
+            <PencilButton Text="Ukázat, jak to funguje" Variant="PencilVariant.Secondary" Small="true" OnClick="@(() => WebTutorial.ShowAsync(steps))" />
+        }
+        @if (notes == null)
+        {
+            <div class="spinner"></div>
+        }
+        else if (notes.Count == 0)
+        {
+            <div class="small center">@status</div>
+        }
+        else
+        {
+            @if (status != null)
+            {
+                <div class="small soft center">@status</div>
+            }
+            @foreach (var n in notes)
+            {
+                <div class="field-label" style="margin-top:12px">Verze @(n.Version?.ToString(2) ?? n.Tag)@(n.PublishedAt is DateTime d ? $" · {d:d. M. yyyy}" : "")</div>
+                <div class="body pre">@(string.IsNullOrWhiteSpace(n.Text) ? "(bez popisu)" : n.Text)</div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private List<ReleaseNote>? notes;
+    private string? status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var (list, fromCache) = await ReleaseNotes.GetAsync();
+            notes = list;
+            status = fromCache ? "(bez signálu – naposledy stažené)" : null;
+        }
+        catch
+        {
+            notes = new();
+            status = "Novinky se nepodařilo stáhnout.";
+        }
+    }
+}

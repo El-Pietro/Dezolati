@@ -24,11 +24,29 @@ namespace Dezolati.Services
     public static class LastLocation
     {
         private const string Key = "last_location";
-        private record Loc(double Lat, double Lon, DateTime At);
+        private record Loc(double Lat, double Lon, DateTime At, double? Acc = null);
 
-        public static void Remember(double lat, double lon)
+        /// <summary>Horší přesnost (m) se na poznání hospody nepoužije – v hospodě poloha často „lítá“.</summary>
+        public const double MaxPlaceAccuracy = 100;
+
+        public static void Remember(double lat, double lon, double? accuracy = null)
         {
-            try { Preferences.Set(Key, JsonSerializer.Serialize(new Loc(lat, lon, DateTime.UtcNow))); } catch { }
+            try { Preferences.Set(Key, JsonSerializer.Serialize(new Loc(lat, lon, DateTime.UtcNow, accuracy))); } catch { }
+        }
+
+        /// <summary>Poloha jen když je čerstvá a přesná (telefon hlásil přesnost do maxAccuracy m).</summary>
+        public static (double Lat, double Lon)? GetPrecise(TimeSpan maxAge, double maxAccuracy)
+        {
+            try
+            {
+                var json = Preferences.Get(Key, null as string);
+                if (string.IsNullOrEmpty(json) || JsonSerializer.Deserialize<Loc>(json) is not { } l) return null;
+                return DateTime.UtcNow - l.At <= maxAge && l.Acc is double a && a <= maxAccuracy ? (l.Lat, l.Lon) : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         /// <summary>Poloha, pokud není starší než maxAge.</summary>
@@ -204,6 +222,17 @@ namespace Dezolati.Services
             catch { }
         }
 
+        /// <summary>Kdy jsem si dnes naposledy zapsal který druh (z tohohle telefonu; škrtnutí se nepočítá). null = dnes ne.</summary>
+        public static (DateTime? Pivo, DateTime? Vino, DateTime? Panaky, DateTime? Michacky) LastByKind(string uid, DateTime day)
+        {
+            var items = LoadLog(uid).Where(i => i.Day.Date == day.Date).ToList();
+            DateTime? Last(Func<LogItem, int> count) => items.Where(i => count(i) > 0).Select(i => (DateTime?)i.At).Max();
+            return (Last(i => i.Pivo), Last(i => i.Vino), Last(i => i.Panaky), Last(i => i.Michacky));
+        }
+
+        /// <summary>„naposledy před 20 min“ / „naposledy právě teď“ (prázdné, když dnes ne).</summary>
+        public static string AgoText(DateTime? utc) => utc is DateTime t ? "naposledy " + FriendsNow.Ago(t) : "";
+
         /// <summary>„střízlivý kolem 4:30“ / „střízlivá zítra kolem 9:00“ / „… pozítří …“ / „… ve čtvrtek …“.</summary>
         public static string SoberText(DateTime soberLocal, string? gender)
         {
@@ -261,17 +290,26 @@ namespace Dezolati.Services
     }
 
     /// <summary>
-    /// Ruční oprava místa (ťuknutí na „📍 …“ na lístku): appka se spletla, sedím jinde.
-    /// Platí jen na tomhle místě: když odejdu dál než 50 m, nebo se ocitnu u jiné hospody, než kterou appka poznala
-    /// při opravě, poznává se zase samo. Jen v telefonu / prohlížeči.
+    /// Ruční volba místa (ťuknutí na souhrn na lístku, nebo výběr na mapě). Drží celé sezení: do konce hospodského dne
+    /// nebo 3 h bez zápisu, dokud ji nezměníš. Skákající poloha ji nerozbije – zruší ji jen přesná poloha (do 50 m)
+    /// víc než 300 m od vybraného místa. V ručním režimu (Nastavení „Ručně“) ji GPS neruší vůbec.
     /// </summary>
     public static class PlaceOverride
     {
         private const string Key = "place_override";
-        public const double KeepMeters = 50;
+        private const string KeyManual = "place_manual";
+        public const double ReleaseMeters = 300, PreciseMeters = 50;
+        private static readonly TimeSpan Session = TimeSpan.FromHours(3);
 
         private sealed record Data(string? Place, string? PubId, string? PubName, double? PubLat, double? PubLon,
-            string? TrhId, double Lat, double Lon, string? DetectedPubId, DateTime Day);
+            string? TrhId, double? Lat, double? Lon, string? DetectedPubId, DateTime Day, DateTime? SetAt = null);
+
+        /// <summary>„Místo zadávám ručně“: appka podle GPS místo neurčuje, platí jen ruční volba (a předchozí zápis sezení).</summary>
+        public static bool ManualMode
+        {
+            get => Preferences.Get(KeyManual, false);
+            set => Preferences.Set(KeyManual, value);
+        }
 
         private static Data? Load()
         {
@@ -285,13 +323,17 @@ namespace Dezolati.Services
 
         public static bool IsSet => Load() != null;
 
-        /// <summary>Zapamatovat opravu. me = kde teď jsem, detected = co appka poznala sama (to oprava přebíjí).</summary>
-        public static void Set(PlaceInfo place, string? trhId, (double Lat, double Lon) me, string? detectedPubId, DateTime day)
+        /// <summary>Je na tenhle den nastavená ruční volba? (lístek ukáže „✎“)</summary>
+        public static bool ActiveFor(DateTime day) => Load() is { } d && d.Day == day.Date;
+
+        /// <summary>Zapamatovat volbu. Vztažný bod pro „odešel jsem“ = vybrané místo, jinak kde jsem.</summary>
+        public static void Set(PlaceInfo place, string? trhId, (double Lat, double Lon)? me, string? detectedPubId, DateTime day)
         {
             try
             {
+                double? lat = place.Lat ?? me?.Lat, lon = place.Lon ?? me?.Lon;
                 Preferences.Set(Key, JsonSerializer.Serialize(new Data(place.Place, place.PubId, place.PubName, place.Lat, place.Lon,
-                    trhId, me.Lat, me.Lon, detectedPubId, day.Date)));
+                    trhId, lat, lon, detectedPubId, day.Date, DateTime.UtcNow)));
             }
             catch { }
         }
@@ -301,16 +343,17 @@ namespace Dezolati.Services
             try { Preferences.Remove(Key); } catch { }
         }
 
-        /// <summary>
-        /// Opravené místo pro zápis, nebo null (oprava neplatí – jiný den, odešel jsem, jsem u jiné hospody).
-        /// me = poloha teď (null = nevím → oprava platí dál), detected = co appka poznala teď.
-        /// </summary>
+        /// <summary>Opravené místo pro zápis, nebo null (oprava neplatí – jiný den, konec sezení, odešel jsem).</summary>
         public static (PlaceInfo Place, string? TrhId)? Apply(PlaceInfo detected, (double Lat, double Lon)? me, DateTime day)
         {
             if (Load() is not { } d) return null;
-            var moved = me is { } m && PubCatalog.DistanceMeters(m.Lat, m.Lon, d.Lat, d.Lon) > KeepMeters;
-            var otherPub = detected.PubId != null && detected.PubId != d.PubId && detected.PubId != d.DetectedPubId;
-            if (d.Day != day.Date || moved || otherPub)
+            var now = DateTime.UtcNow;
+            var lastDrink = UserSession.LastDrinkAt?.ToUniversalTime() ?? DateTime.MinValue;
+            var sessionOver = now - lastDrink > Session && now - (d.SetAt ?? DateTime.MinValue) > Session;
+            var moved = !ManualMode && d.Lat is double rl && d.Lon is double ro
+                && LastLocation.GetPrecise(TimeSpan.FromMinutes(2), PreciseMeters) is { } p
+                && PubCatalog.DistanceMeters(p.Lat, p.Lon, rl, ro) > ReleaseMeters;
+            if (d.Day != day.Date || sessionOver || moved)
             {
                 Clear();
                 return null;
@@ -319,40 +362,69 @@ namespace Dezolati.Services
         }
     }
 
-    /// <summary>Jedna volba v ruční opravě místa (Place null = zase poznávat samo).</summary>
-    public sealed record PlaceChoice(string Label, PlaceInfo? Place, string? TrhId);
+    /// <summary>Jedna volba v ruční opravě místa (Place null = zase poznávat samo; Map = vybrat na mapě).</summary>
+    public sealed record PlaceChoice(string Label, PlaceInfo? Place, string? TrhId, bool Map = false);
 
-    /// <summary>Ruční oprava místa: nabídka (hospody okolo, trhy, doma, jinde) a uložení volby. Sdílené s webem.</summary>
+    /// <summary>Ruční oprava místa: nabídka (hospody okolo, trhy, doma, jinde, mapa) a uložení volby. Sdílené s webem.</summary>
     public static class PlaceChoices
     {
-        /// <summary>Kde jsem a co nabídnout; null = poloha nejde zjistit.</summary>
-        public static async Task<((double Lat, double Lon) Me, List<PlaceChoice> Choices)?> LoadAsync(DateTime day)
+        /// <summary>Kde jsem (null = poloha nejde zjistit – pak se nabídne hlavně mapa) a co nabídnout.</summary>
+        public static async Task<((double Lat, double Lon)? Me, List<PlaceChoice> Choices)> LoadAsync(DateTime day)
         {
-            if (await PushService.LocateAsync() is not { } loc) return null;
+            var list = new List<PlaceChoice>();
+            var loc = PlaceOverride.ManualMode ? null : await PushService.LocateAsync();
+            if (loc is { } l)
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    await PubCatalog.EnsureCellsAsync(PubCatalog.CellsNear(l.Lat, l.Lon), cts.Token);
+                }
+                catch { }
+                await PubService.LoadOverlayAsync();
+                foreach (var (pub, m) in PubService.Around(l.Lat, l.Lon, 150, 4))
+                {
+                    var name = PubService.NameOf(pub);
+                    list.Add(new($"{name} · {Trhy.DistanceText(m)}", new PlaceInfo(Place.Pub, pub.Id, name, pub.Lat, pub.Lon), null));
+                }
+                if (Events.Active && Trhy.All.FirstOrDefault(z => (Events.Preview || z.RunsOn(day)) && Trhy.Contains(z, l.Lat, l.Lon, 60)) is { } trh)
+                    list.Add(new($"Trhy: {trh.Name}", new PlaceInfo(Place.Other, null, trh.Name, l.Lat, l.Lon), trh.Id));
+            }
+            list.Add(new("Vybrat na mapě…", null, null, Map: true));
+            if (loc is { } h)
+                list.Add(new("Doma", new PlaceInfo(Place.Home, null, null, h.Lat, h.Lon), null));
+            else if (HomePlace.Location is { } home)
+                list.Add(new("Doma", new PlaceInfo(Place.Home, null, null, home.Lat, home.Lon), null));
+            if (loc is { } o)
+                list.Add(new("Jinde (venku)", new PlaceInfo(Place.Other, null, null, o.Lat, o.Lon), null));
+            if (PlaceOverride.IsSet && !PlaceOverride.ManualMode) list.Add(new("Poznávat samo", null, null));
+            return (loc is { } me ? (me.Lat, me.Lon) : null, list);
+        }
+
+        /// <summary>Místo vybrané křížkem na mapě: hospoda do 40 m od křížku, jinak „jinde“ přesně tam.</summary>
+        public static async Task<PlaceChoice> FromMapAsync((double Lat, double Lon) at, DateTime day)
+        {
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                await PubCatalog.EnsureCellsAsync(PubCatalog.CellsNear(loc.Lat, loc.Lon), cts.Token);
+                await PubCatalog.EnsureCellsAsync(PubCatalog.CellsNear(at.Lat, at.Lon), cts.Token);
             }
             catch { }
             await PubService.LoadOverlayAsync();
-
-            var list = new List<PlaceChoice>();
-            foreach (var (pub, m) in PubService.Around(loc.Lat, loc.Lon, 150, 4))
+            if (PubService.Nearest(at.Lat, at.Lon, 40) is { } pub)
             {
                 var name = PubService.NameOf(pub);
-                list.Add(new($"{name} · {Trhy.DistanceText(m)}", new PlaceInfo(Place.Pub, pub.Id, name, pub.Lat, pub.Lon), null));
+                return new(name, new PlaceInfo(Place.Pub, pub.Id, name, pub.Lat, pub.Lon), null);
             }
-            if (Events.Active && Trhy.All.FirstOrDefault(z => (Events.Preview || z.RunsOn(day)) && Trhy.Contains(z, loc.Lat, loc.Lon, 60)) is { } trh)
-                list.Add(new($"Trhy: {trh.Name}", new PlaceInfo(Place.Other, null, trh.Name, loc.Lat, loc.Lon), trh.Id));
-            list.Add(new("Doma", new PlaceInfo(Place.Home, null, null, loc.Lat, loc.Lon), null));
-            list.Add(new("Jinde (venku)", new PlaceInfo(Place.Other, null, null, loc.Lat, loc.Lon), null));
-            if (PlaceOverride.IsSet) list.Add(new("Poznávat samo", null, null));
-            return ((loc.Lat, loc.Lon), list);
+            if (HomePlace.Location is { } home && PubCatalog.DistanceMeters(at.Lat, at.Lon, home.Lat, home.Lon) <= HomePlace.RadiusMeters)
+                return new("Doma", new PlaceInfo(Place.Home, null, null, at.Lat, at.Lon), null);
+            if (Events.Active && Trhy.All.FirstOrDefault(z => (Events.Preview || z.RunsOn(day)) && Trhy.Contains(z, at.Lat, at.Lon, 20)) is { } trh)
+                return new($"Trhy: {trh.Name}", new PlaceInfo(Place.Other, null, trh.Name, at.Lat, at.Lon), trh.Id);
+            return new("Jinde", new PlaceInfo(Place.Other, null, null, at.Lat, at.Lon), null);
         }
 
-        /// <summary>Uložit volbu: platí pro další zápisy tady a lístek ji hned ukáže.</summary>
-        public static void Choose(PlaceChoice choice, (double Lat, double Lon) me, DateTime day)
+        /// <summary>Uložit volbu: platí pro další zápisy a lístek ji hned ukáže.</summary>
+        public static void Choose(PlaceChoice choice, (double Lat, double Lon)? me, DateTime day)
         {
             if (AuthSession.Uid is not string uid) return;
             if (choice.Place is not { } place)
@@ -360,7 +432,7 @@ namespace Dezolati.Services
                 PlaceOverride.Clear();
                 return;
             }
-            var detected = PubService.Nearest(me.Lat, me.Lon, 60)?.Id;
+            var detected = me is { } m ? PubService.Nearest(m.Lat, m.Lon, 60)?.Id : null;
             PlaceOverride.Set(place, choice.TrhId, me, detected, day);
             PushService.RememberPlace(uid, day, place);
         }

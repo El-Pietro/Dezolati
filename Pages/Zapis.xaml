@@ -20,18 +20,26 @@
                 <VerticalStackLayout Spacing="4">
                     <Label Text="Co to bude?" Style="{StaticResource Title}" />
 
-                    <Label Text="Piva (velké 0,5 l):" Style="{StaticResource FieldLabel}" />
+                    <!-- vpravo malým: kdy jsem si ten druh dnes zapsal naposledy -->
+                    <Grid ColumnDefinitions="*, Auto">
+                        <Label Text="Piva (velké 0,5 l):" Style="{StaticResource FieldLabel}" />
+                        <Label x:Name="PivoAgo" Grid.Column="1" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" />
+                    </Grid>
                     <Slider x:Name="PivaSlider" Minimum="0" Maximum="10" Value="1" ValueChanged="OnSliderValueChanged" />
                     <Label x:Name="PivaLabel" Text="1 " Style="{StaticResource Heading}" HorizontalOptions="Center" />
 
-                    <Label Text="Víno (sklenka 2 dcl):" Style="{StaticResource FieldLabel}" />
+                    <Grid ColumnDefinitions="*, Auto">
+                        <Label Text="Víno (sklenka 2 dcl):" Style="{StaticResource FieldLabel}" />
+                        <Label x:Name="VinoAgo" Grid.Column="1" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" />
+                    </Grid>
                     <Slider x:Name="VinoSlider" Minimum="0" Maximum="10" Value="0" ValueChanged="OnSliderValueChanged" />
                     <Label x:Name="VinoLabel" Text="0 " Style="{StaticResource Heading}" HorizontalOptions="Center" />
 
                     <!-- druh panáku: schovaný za šipečkou, výchozí je „ostatní“ (stejně je to pořád panák) -->
-                    <Grid ColumnDefinitions="*, Auto">
+                    <Grid ColumnDefinitions="*, Auto, Auto">
                         <Label Text="Panáky (4 cl):" Style="{StaticResource FieldLabel}" />
-                        <Label x:Name="DruhLabel" Grid.Column="1" Text="ostatní ▾" Style="{StaticResource Small}"
+                        <Label x:Name="PanakyAgo" Grid.Column="1" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" />
+                        <Label x:Name="DruhLabel" Grid.Column="2" Text="ostatní ▾" Style="{StaticResource Small}"
                                TextColor="{StaticResource InkSoft}" VerticalOptions="End" Padding="12,4,4,0">
                             <Label.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnDruhTapped" />
@@ -41,7 +49,10 @@
                     <Slider x:Name="PanakySlider" Minimum="0" Maximum="10" Value="0" ValueChanged="OnSliderValueChanged" />
                     <Label x:Name="PanakyLabel" Text="0 " Style="{StaticResource Heading}" HorizontalOptions="Center" />
 
-                    <Label Text="Míchačky (drink s panákem):" Style="{StaticResource FieldLabel}" />
+                    <Grid ColumnDefinitions="*, Auto">
+                        <Label Text="Míchačky (drink s panákem):" Style="{StaticResource FieldLabel}" />
+                        <Label x:Name="MichackyAgo" Grid.Column="1" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" VerticalOptions="End" />
+                    </Grid>
                     <Slider x:Name="MichackySlider" Minimum="0" Maximum="10" Value="0" ValueChanged="OnSliderValueChanged" />
                     <Label x:Name="MichackyLabel" Text="0 " Style="{StaticResource Heading}" HorizontalOptions="Center" />
 

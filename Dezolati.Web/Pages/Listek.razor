@@ -74,6 +74,18 @@
             </g>
         }
     </svg>
+    @if (matesCount > 0)
+    {
+        @* hospoda vlevo nahoře: kolik kámošů se mnou teď sedí; ťuk = jejich lístky (Pages/Spolu) *@
+        <div class="mates" title="Kdo tu se mnou sedí" @onclick="@(() => Nav.NavigateTo("spolu"))">
+            <svg width="75" height="70" viewBox="0 0 75 70" aria-hidden="true">
+                @((MarkupString)SceneKit.ToSvg(PubIcon.Build()))
+                <text x="@F(PubIcon.BoardX)" y="@F(PubIcon.BoardY)" text-anchor="middle" dominant-baseline="central"
+                      font-family="CaveatBold, Caveat, cursive" font-size="8.2" fill="#1E1E2A">HOSPODA</text>
+            </svg>
+            <span class="mates-badge">@(matesCount > 9 ? "9+" : matesCount.ToString())</span>
+        </div>
+    }
     <div class="title">Dezoláti!</div>
     @if (EventScene.Tag(theme, DateTime.Now) is { } tag)
     {
@@ -91,14 +103,13 @@
             }
         </div>
     }
-    @* ťuknutí: ruční oprava místa („📍 …“), platí do 50 m *@
-    <div class="body center pre" style="cursor:pointer" @onclick="PlaceTapped">@souhrn</div>
-    @if (promile != null)
+    @* kde sedím · promile · kdy střízlivý; ťuknutí: ruční oprava místa („📍 …“), platí do 50 m *@
+    @if (Souhrn().Length > 0)
     {
-        <div class="small soft center">@promile</div>
+        <div class="body center pre" style="cursor:pointer" @onclick="PlaceTapped">@Souhrn()</div>
     }
 
-    @* mezery mezi řádky rostou podle místa (.tally-gap, max. 40 px) *@
+    @* název vlevo, čárky vedle (všechny od stejné svislice); mezery mezi řádky rostou podle místa (.tally-gap, max. 40 px) *@
     <div class="tally-rows">
         @foreach (var (kind, label, count, seed) in Rows)
         {
@@ -107,7 +118,7 @@
                 <div class="tally-gap"></div>
             }
             <div class="tally-row" @onclick="() => RowTapped(kind)">
-                <div class="heading">@label</div>
+                <div class="heading">@label<span class="small soft tally-count">@(count > 0 ? count.ToString() : "")</span></div>
                 @* čárky propiskou – stejná kresba jako v appce (Services/Carky.cs) *@
                 @{ var th = TallyScene.HeightFor(count, CarkyWidth); }
                 <svg class="carky-svg" width="@F(CarkyWidth)" height="@F(th)" viewBox="0 0 @F(CarkyWidth) @F(th)" aria-hidden="true">
@@ -116,7 +127,14 @@
             </div>
         }
         <div class="tally-gap"></div>
-        <div class="small soft center" style="margin-top:12px">(ťukni na řádek – připíšeš nebo škrtneš čárku)</div>
+        <div class="tally-hint">
+            @* „poslední zápis před 20 min“ – posouvá se každou minutu (promileTimer) *@
+            @if (LastDrinkText() is { } lastText)
+            {
+                <div class="small center">@lastText</div>
+            }
+            <div class="small soft center">(ťukni na řádek – připíšeš nebo škrtneš čárku)</div>
+        </div>
     </div>
 </div>
 
@@ -137,8 +155,10 @@
     private static readonly CultureInfo Cs = WebPlatform.Cs;
     private readonly FirestoreService firestoreService = new();
 
-    private string souhrn = "Načítám lístek…";
-    private string? promile;
+    private string souhrn = "Načítám lístek…";   // jen při načítání / chybě, jinak se skládá (Souhrn)
+    private string? place, status, promile;
+    private bool empty = true, composed;
+    private int matesCount;
     private DateTime shownDay;
     private int shownPivo, shownVino, shownPanaky, shownMichacky;
     private Timer? promileTimer;
@@ -146,14 +166,14 @@
 
     private IEnumerable<(string Kind, string Label, int Count, int Seed)> Rows => new[]
     {
-        ("Pivo", "Pívo:", shownPivo, 1),
-        ("Vino", "Víno:", shownVino, 2),
-        ("Panaky", "Panáky:", shownPanaky, 3),
-        ("Michacky", "Míchačky:", shownMichacky, 4)
+        ("Pivo", "Pívo", shownPivo, 1),
+        ("Vino", "Víno", shownVino, 2),
+        ("Panaky", "Panáky", shownPanaky, 3),
+        ("Michacky", "Míchačky", shownMichacky, 4)
     };
 
-    // šířka, na kterou se čárky skládají (3 pětky na řádek; na užším displeji se kresba jen zmenší)
-    private const double CarkyWidth = 290;
+    // šířka, na kterou se čárky skládají (3 pětky na řádek vedle názvu; na užším displeji se kresba jen zmenší)
+    private const double CarkyWidth = 210;
 
     private static string F(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -169,6 +189,7 @@
         WebPlatform.Changed += OnDrinksChanged;   // vrátil se signál → odeslat frontu a překreslit
         promileTimer = new Timer(_ => InvokeAsync(() => { UpdatePromile(); StateHasChanged(); }), null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        await FinishPlacePickAsync();   // návrat z výběru místa na mapě
         await LoadData();
 
         // čekající žádosti o přátelství (jen při spuštění / návratu / oznámení) a token pro oznámení
@@ -176,7 +197,38 @@
         _ = WebPush.RefreshAsync();
         Events.Changed += OnEventChanged;
         _ = Events.EnsureAsync();   // event (Vánoce …): max. 1× za 12 h
-        _ = ShowNewBadgesAsync();
+        _ = StartupNotesAsync();
+    }
+
+    // okna po spuštění jedno po druhém (Note umí jen jedno naráz): novinky verze, pak nové odznaky
+    private async Task StartupNotesAsync()
+    {
+        await ShowWhatsNewAsync();
+        await ShowNewBadgesAsync();
+    }
+
+    /// <summary>Po nové verzi webu jednou: co je nového (+ tutoriál, když k verzi je).</summary>
+    private async Task ShowWhatsNewAsync()
+    {
+        try
+        {
+            var note = await ReleaseNotes.PendingForCurrentAsync();
+            if (note == null) return;
+            var ver = AppUpdater.CurrentVersion.ToString(2);
+            const string all = "Všechny novinky", how = "Ukázat, jak to funguje";
+            var tutorial = Tutorial.For(AppInfo.WebVersion);
+            var choice = tutorial != null
+                ? await Note.ShowAsync($"Co je nového ve verzi {ver}", note.Text,
+                    (how, PencilVariant.Primary), ("Super", PencilVariant.Secondary), (all, PencilVariant.Secondary))
+                : await Note.ShowAsync($"Co je nového ve verzi {ver}", note.Text,
+                    ("Super", PencilVariant.Primary), (all, PencilVariant.Secondary));
+            if (choice == how && tutorial != null) await WebTutorial.ShowAsync(tutorial);
+            else if (choice == all) Nav.NavigateTo("novinky");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Novinky: {ex.Message}");
+        }
     }
 
     private void OnBadgeChanged() => InvokeAsync(StateHasChanged);
@@ -187,8 +239,46 @@
     {
         var est = AuthSession.Uid is string uid ? Promile.Estimate(uid, UserSession.Profile?.Gender) : null;
         promile = est is { } e
-            ? $"≈ {e.Promile.ToString("0.0", Cs)} ‰ · {Promile.SoberText(e.SoberAtLocal, UserSession.Profile?.Gender)} · jen odhad, neřiď podle toho"
+            ? $"≈ {e.Promile.ToString("0.0", Cs)} ‰ · {Promile.SoberText(e.SoberAtLocal, UserSession.Profile?.Gender)}"
             : null;
+    }
+
+    /// <summary>Jeden řádek místo tří (počty jsou u řádků): „📍 U Peťky · ≈ 0,8 ‰ · střízlivý ve 23:40“.</summary>
+    private string Souhrn()
+    {
+        if (!composed) return souhrn;
+        var parts = new List<string>();
+        if (place != null) parts.Add("📍 " + place);
+        if (promile != null) parts.Add(promile);
+        var text = parts.Count > 0 ? string.Join(" · ", parts)
+            : empty ? "Zatím čistý lístek."
+            : PushService.DetectPub ? "📍 kde sedíš? (ťukni)" : "";
+        if (status != null) text = text.Length > 0 ? text + "\n" + status : status;
+        return text;
+    }
+
+    /// <summary>„poslední zápis před 20 min“ – jen když je zápis z hospodského dne, který lístek ukazuje.</summary>
+    private string? LastDrinkText()
+    {
+        if (empty || UserSession.LastDrinkAt is not DateTime at) return null;
+        if ((UserSession.LastDrinkDay?.Date ?? UserSession.CurrentPubDay.Date) != shownDay.Date) return null;
+        return "poslední zápis " + FriendsNow.Ago(at);
+    }
+
+    /// <summary>Kámoši ve stejné hospodě (hospoda vlevo nahoře). Když nesedím v hospodě, nic se nečte.</summary>
+    private async Task RefreshMatesAsync()
+    {
+        try
+        {
+            var n = (await PubMates.GetAsync()).Count;
+            if (n == matesCount) return;
+            matesCount = n;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Spolu: {ex.Message}");
+        }
     }
 
     private async Task LoadData()
@@ -231,6 +321,7 @@
             }
 
             RenderWithPending(userId, day, today, offline);
+            _ = RefreshMatesAsync();
         }
         catch (AuthException)
         {
@@ -238,8 +329,8 @@
         }
         catch (Exception ex)
         {
-            if (TryRenderFromCache(userId)) souhrn += "\n(nepodařilo se načíst ze serveru)";
-            else souhrn = "Lístek se nepodařilo načíst.";
+            if (TryRenderFromCache(userId)) status = (status != null ? status + "\n" : "") + "(nepodařilo se načíst ze serveru)";
+            else { souhrn = "Lístek se nepodařilo načíst."; composed = false; }
             if (!Net.IsNetworkError(ex))
                 await Note.AlertAsync("Chyba", "Chyba při načítání dat: " + ex.Message);
         }
@@ -281,19 +372,12 @@
         shownPanaky = panaky;
         shownMichacky = michacky;
 
-        var text = pivo + vino + panaky + michacky == 0
-            ? "Zatím čistý lístek."
-            : "Dnes: " + Cz.Souhrn(pivo, vino, panaky, michacky);
-
-        if (AuthSession.Uid is string uid && PushService.LastPubName(uid, shownDay) is string pub)
-            text += $"\n📍 {(pub == "doma" ? "Doma" : pub)}";
-
-        if (pendingCount > 0)
-            text += $"\n({Cz.Plural(pendingCount, "zápis čeká", "zápisy čekají", "zápisů čeká")} na signál)";
-        else if (offline)
-            text += "\n(bez signálu)";
-
-        souhrn = text;
+        empty = pivo + vino + panaky + michacky == 0;
+        place = AuthSession.Uid is string uid && PushService.LastPubName(uid, shownDay) is string pub
+            ? (pub == "doma" ? "Doma" : pub) + (PlaceOverride.ActiveFor(shownDay) ? " ✎" : "") : null;   // ✎ = vybráno ručně
+        status = pendingCount > 0 ? $"({Cz.Plural(pendingCount, "zápis čeká", "zápisy čekají", "zápisů čeká")} na signál)"
+            : offline ? "(bez signálu)" : null;
+        composed = true;
         UpdatePromile();
     }
 
@@ -352,20 +436,38 @@
             await Note.AlertAsync("Kde sedím", "Poznávání místa máš vypnuté v Nastavení.");
             return;
         }
-        ((double Lat, double Lon) Me, List<PlaceChoice> Choices)? loaded;
-        using (Note.Busy("Kde sedím", "Zjišťuju, kde jsi…")) loaded = await PlaceChoices.LoadAsync(shownDay);
-        if (loaded is not { } l)
-        {
-            await Note.AlertAsync("Kde sedím", Dezolati.Web.WebGeo.Explain(Dezolati.Web.WebGeo.LastError));
-            return;
-        }
+        ((double Lat, double Lon)? Me, List<PlaceChoice> Choices) l;
+        if (PlaceOverride.ManualMode) l = await PlaceChoices.LoadAsync(shownDay);
+        else using (Note.Busy("Kde sedím", "Zjišťuju, kde jsi…")) l = await PlaceChoices.LoadAsync(shownDay);
+        var note = PlaceOverride.ManualMode ? "Místo zadáváš ručně. "
+            : l.Me == null ? Dezolati.Web.WebGeo.Explain(Dezolati.Web.WebGeo.LastError) + " Vyber na mapě. " : "";
         var pick = await Note.ShowAsync("Kde opravdu sedíš?",
-            "Platí pro další zápisy, dokud neodejdeš dál než 50 m. Pak se místo zase pozná samo.",
+            note + "Platí pro další zápisy, dokud to nezměníš nebo neskončí večer (3 h bez zápisu).",
             l.Choices.Select((c, i) => (c.Label, i == 0 ? PencilVariant.Primary : PencilVariant.Secondary)).ToArray());
         if (l.Choices.FirstOrDefault(c => c.Label == pick) is not { } choice) return;
+        if (choice.Map)
+        {
+            // GPS je vedle / žádné → najít se na mapě (křížek), hospoda u křížku = tady sedím
+            var start = l.Me ?? LastLocation.Get(TimeSpan.FromHours(2)) ?? HomePlace.Location;
+            MapPick.Begin(start?.Lat, start?.Lon, "Posuň mapu, ať je křížek tam, kde sedíš", "Sedím tady", "?mistoMapa=1");
+            Nav.NavigateTo("hospody?mode=pick");
+            return;
+        }
         PlaceChoices.Choose(choice, l.Me, shownDay);
         await LoadData();
         StateHasChanged();
+    }
+
+    [SupplyParameterFromQuery(Name = "mistoMapa")] public string? MistoMapa { get; set; }
+
+    /// <summary>Návrat z mapy s křížkem: hospoda do 40 m od křížku, jinak „jinde“ tam.</summary>
+    private async Task FinishPlacePickAsync()
+    {
+        if (MistoMapa != "1") return;
+        Nav.NavigateTo("", replace: true);   // parametr z adresy pryč (obnovení stránky ho nezopakuje)
+        if (MapPick.Take() is not { } at) return;
+        var day = UserSession.CurrentPubDay;
+        PlaceChoices.Choose(await PlaceChoices.FromMapAsync(at, day), at, day);
     }
 
     /// <summary>Okno „Nový odznak“ (nejvýš 1× za 10 min; jen když běží event).</summary>

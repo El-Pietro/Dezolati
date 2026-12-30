@@ -102,6 +102,6 @@ namespace Dezolati.Services
         }
 
         public static void MarkSeen() =>
-            Preferences.Set(KeySeenVersion, AppInfo.Current.VersionString);
+            Preferences.Set(KeySeenVersion, AppUpdater.CurrentVersion.ToString());   // web má VersionString „web 3.15“
     }
 }

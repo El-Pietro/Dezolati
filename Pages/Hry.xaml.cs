@@ -8,7 +8,8 @@ public partial class Hry : ContentPage
 {
     private List<string> players = new();
     private int dartsStart = Preferences.Get("hry_sipky_start", 501);
-    private bool doubleOut = Preferences.Get("hry_sipky_double", true);
+    // zavření: "double" / "master" / "single" (dřív jen bool hry_sipky_double)
+    private string outMode = Preferences.Get("hry_sipky_out", Preferences.Get("hry_sipky_double", true) ? "double" : "single");
     private bool pairs = Preferences.Get("hry_kostky_dvojicky", true);
 
     public Hry()
@@ -50,29 +51,75 @@ public partial class Hry : ContentPage
 
     // ---------------- hráči ----------------
 
-    private void RenderPlayers()
+    // seznam pro přetahování: ObservableCollection = CollectionView umí podržet a přetáhnout (ostatní se rozestoupí)
+    private sealed class PlayerRow : System.ComponentModel.INotifyPropertyChanged
     {
-        PlayersStack.Clear();
-        for (var i = 0; i < players.Count; i++)
+        private string title = "";
+        public string Name { get; init; } = "";
+        public string Title
         {
-            var index = i;
+            get => title;
+            set { title = value; PropertyChanged?.Invoke(this, new(nameof(Title))); }
+        }
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private readonly System.Collections.ObjectModel.ObservableCollection<PlayerRow> rows = new();
+    private const double RowHeight = 46;
+    private bool listReady;
+
+    private void SetupPlayersList()
+    {
+        if (listReady) return;
+        listReady = true;
+        PlayersList.ItemsSource = rows;
+        PlayersList.ItemTemplate = new DataTemplate(() =>
+        {
             var row = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)),
-                ColumnSpacing = 6
+                ColumnDefinitions = new ColumnDefinitionCollection(new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto)),
+                ColumnSpacing = 8, HeightRequest = RowHeight, BackgroundColor = Color.FromArgb("#F5F5DC")
             };
-            row.Add(new Label { Text = $"{i + 1}. {players[i]}", Style = AppStyle("Body"), VerticalOptions = LayoutOptions.Center }, 0, 0);
+            var name = new Label { Style = AppStyle("Body"), VerticalOptions = LayoutOptions.Center };
+            name.SetBinding(Label.TextProperty, nameof(PlayerRow.Title));
+            row.Add(name, 0, 0);
+            // úchyt – jen nápověda, přetáhnout jde za celý řádek
+            var grip = new Label { Text = "⠿", FontSize = 22, VerticalOptions = LayoutOptions.Center };
+            if (Application.Current?.Resources.TryGetValue("InkSoft", out var c) == true && c is Color color) grip.TextColor = color;
+            row.Add(grip, 1, 0);
             var remove = new PencilButton { Text = "Pryč", Variant = PencilVariant.Secondary, WidthRequest = 84, HeightRequest = 38, FontSize = 16 };
-            remove.Clicked += (_, _) =>
+            remove.Clicked += (sender, _) =>
             {
-                players.RemoveAt(index);
+                if ((sender as BindableObject)?.BindingContext is not PlayerRow r) return;
+                var i = rows.IndexOf(r);
+                if (i < 0) return;
+                players.RemoveAt(i);
                 SavePlayers();
             };
-            row.Add(remove, 1, 0);
-            PlayersStack.Add(row);
-        }
-        if (players.Count == 0)
-            PlayersStack.Add(new Label { Text = "Zatím nikdo. Hrát sám se sebou je smutný.", Style = AppStyle("Small") });
+            row.Add(remove, 2, 0);
+            return row;
+        });
+    }
+
+    private void RenderPlayers()
+    {
+        SetupPlayersList();
+        rows.Clear();
+        for (var i = 0; i < players.Count; i++)
+            rows.Add(new PlayerRow { Name = players[i], Title = $"{i + 1}. {players[i]}" });
+        PlayersList.HeightRequest = Math.Max(1, players.Count * RowHeight);
+        PlayersList.IsVisible = players.Count > 0;
+        NoPlayersLabel.IsVisible = players.Count == 0;
+        ReorderHint.IsVisible = players.Count > 1;
+    }
+
+    /// <summary>Puštěno po přetažení: nové pořadí uložit a přečíslovat (seznam se nepřestavuje, ať neblikne).</summary>
+    private void OnPlayersReordered(object? sender, EventArgs e)
+    {
+        players = rows.Select(r => r.Name).ToList();
+        GamePlayers.Save(players);
+        for (var i = 0; i < rows.Count; i++) rows[i].Title = $"{i + 1}. {rows[i].Name}";
     }
 
     private void SavePlayers()
@@ -101,15 +148,15 @@ public partial class Hry : ContentPage
 
     private void OnStartScoreClicked(object sender, EventArgs e)
     {
-        dartsStart = ((PencilButton)sender).CommandParameter as string == "301" ? 301 : 501;
+        dartsStart = ((PencilButton)sender).CommandParameter as string switch { "301" => 301, "701" => 701, _ => 501 };
         Preferences.Set("hry_sipky_start", dartsStart);
         UpdateChips();
     }
 
     private void OnDoubleClicked(object sender, EventArgs e)
     {
-        doubleOut = ((PencilButton)sender).CommandParameter as string == "1";
-        Preferences.Set("hry_sipky_double", doubleOut);
+        outMode = ((PencilButton)sender).CommandParameter as string ?? "double";
+        Preferences.Set("hry_sipky_out", outMode);
         UpdateChips();
     }
 
@@ -122,10 +169,12 @@ public partial class Hry : ContentPage
 
     private void UpdateChips()
     {
-        SetChip(Start501, dartsStart == 501);
         SetChip(Start301, dartsStart == 301);
-        SetChip(DoubleOn, doubleOut);
-        SetChip(DoubleOff, !doubleOut);
+        SetChip(Start501, dartsStart == 501);
+        SetChip(Start701, dartsStart == 701);
+        SetChip(DoubleOn, outMode == "double");
+        SetChip(MasterOn, outMode == "master");
+        SetChip(DoubleOff, outMode == "single");
         SetChip(PairsOn, pairs);
         SetChip(PairsOff, !pairs);
     }
@@ -151,7 +200,7 @@ public partial class Hry : ContentPage
     private async void OnDartsClicked(object sender, EventArgs e)
     {
         if (!await ReadyAsync(ContinueDarts.IsVisible)) return;
-        var game = new DartsGame { Players = players.ToList(), Start = dartsStart, DoubleOut = doubleOut };
+        var game = new DartsGame { Players = players.ToList(), Start = dartsStart, DoubleOut = outMode == "double", MasterOut = outMode == "master" };
         game.Save();
         await Shell.Current.GoToAsync("//Sipky");
     }

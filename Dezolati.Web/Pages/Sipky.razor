@@ -1,0 +1,211 @@
+@namespace Dezolati.Web.Pages
+@page "/sipky"
+@using System.Globalization
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+@* Šipky 501 / 301 (Pages/Sipky v appce): počítadlo – kolik hodil, si spočítá sám (nebo 🧮), appka odečítá. *@
+<BackBar To="hry" />
+
+<div class="listek grow darts">
+    <div class="stack">
+        <div class="title">@(game == null ? "Šipky" : $"Šipky {game.Start}" + game.OutText)</div>
+
+        @if (game == null || game.Players.Count == 0)
+        {
+            <div class="heading center">Žádná hra. Založ ji v Hrách.</div>
+        }
+        else
+        {
+            @for (var i = 0; i < game.Players.Count; i++)
+            {
+                var current = !game.Finished && i == game.Current;
+                <div class="friend-row darts-row @(current ? "on" : "")" style="min-height:34px">
+                    <div class="@(current || game.Winner == i ? "heading" : "body") grow-1">@game.Players[i]@(game.Winner == i ? " – vítěz!" : current ? "  (hází)" : "")</div>
+                    <div class="heading">@game.Remaining(i)</div>
+                    <div class="small soft" style="width:76px;text-align:right;white-space:nowrap">@(game.VisitsOf(i) > 0 ? $"prům. {game.Average(i).ToString("0", Cs)}" : "")</div>
+                </div>
+            }
+
+            @if (info.Length > 0)
+            {
+                <div class="field-label center">@info</div>
+            }
+            @if (game.Finished)
+            {
+                <div class="heading center">@(game.Winner is int w ? $"Vyhrál(a) {game.Players[w]}! 🍻" : "Konec hry")</div>
+                <div class="small center">Poražení platí rundu.</div>
+            }
+            else
+            {
+                <div class="heading center">@TurnText()</div>
+                @if (game.CheckoutHintFor(game.Current) is { } hint)
+                {
+                    @* od 180 dolů: čím zavřít *@
+                    <div class="heading center" style="color:#6B3E1E">@hint</div>
+                }
+
+                <div class="darts-display">
+                    <div class="darts-total">@Total</div>
+                    @if (calc)
+                    {
+                        <div class="small soft center">@Expr()</div>
+                    }
+                </div>
+                @if (calc)
+                {
+                    @* 🧮 = terč: ťukni, kam šipka letěla; doporučené zavření je podbarvené *@
+                    <svg class="dartboard" viewBox="0 0 @F(DartBoard.Size) @F(DartBoard.Size)" @ref="boardEl">
+                        @((MarkupString)SceneKit.ToSvg(DartBoard.Build(DartBoard.RouteFields(game.CheckoutHintFor(game.Current)))))
+                    </svg>
+                    <div class="grid2">
+                        <PencilButton Text="Mimo (0)" Small="true" Variant="PencilVariant.Secondary" Disabled="@(darts.Count >= 3)" OnClick="@(() => AddDart(new DartHit("0", 0)))" />
+                        <PencilButton Text="⌫" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => Key("⌫"))" />
+                    </div>
+                }
+                else
+                {
+                    <div class="darts-keys">
+                        @foreach (var k in new[] { "1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0" })
+                        {
+                            var key = k;
+                            <PencilButton Text="@key" Variant="PencilVariant.Secondary" OnClick="() => Key(key)" />
+                        }
+                    </div>
+                }
+                <div class="hold-row">
+                    <PencilButton Text="Zapsat" OnClick="Submit" />
+                    <PencilButton Text="🧮" Variant="@(calc ? PencilVariant.Primary : PencilVariant.Secondary)" Style="max-width:70px" OnClick="ToggleCalc" />
+                </div>
+            }
+
+            <div class="grid2" style="margin-top:10px">
+                <PencilButton Text="Zpět o hod" Small="true" Variant="PencilVariant.Secondary" Disabled="@(!game.CanUndo)" OnClick="Undo" />
+                <PencilButton Text="Konec hry" Small="true" Variant="PencilVariant.Danger" OnClick="End" />
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly CultureInfo Cs = new("cs-CZ");
+    private DartsGame? game;
+    private string info = "";
+    // počítadlo: číslo, které právě píše; v režimu 🧮 šipky z terče (sčítají se)
+    private string typed = "";
+    private readonly List<DartHit> darts = new();
+    private bool calc;
+    private ElementReference boardEl;
+    private DotNetObjectReference<Sipky>? self;
+    private bool boardAttached;
+
+    protected override void OnInitialized() => game = DartsGame.LoadSaved(DartsGame.Key);
+
+    private static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private int Total => calc ? darts.Sum(d => d.Value) : int.TryParse(typed, out var t) ? t : 0;
+
+    private string Expr() => darts.Count == 0 ? "ťukni do terče, kam šipky letěly"
+        : string.Join(" + ", darts.Select(d => d.Name)) + " = " + Total;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // terč je jen v režimu 🧮 → ťukání připojit, až se poprvé ukáže
+        if (calc && !boardAttached)
+        {
+            boardAttached = true;
+            self ??= DotNetObjectReference.Create(this);
+            try { await JS.InvokeVoidAsync("dzBoard.attach", boardEl, self, DartBoard.Size); } catch { }
+        }
+        else if (!calc) boardAttached = false;
+    }
+
+    /// <summary>Ťuknutí do terče (souřadnice plátna) → šipka.</summary>
+    [JSInvokable]
+    public void BoardTap(double x, double y)
+    {
+        if (DartBoard.Hit(x, y) is { } hit) AddDart(hit);
+        StateHasChanged();
+    }
+
+    private void AddDart(DartHit hit)
+    {
+        info = "";
+        if (darts.Count < 3) darts.Add(hit);
+    }
+
+    public void Dispose() => self?.Dispose();
+
+    private string TurnText()
+    {
+        if (game == null) return "";
+        var who = game.Players[game.Current];
+        if (Total == 0 && typed.Length == 0 && darts.Count == 0) return $"Hází {who} – zbývá {game.Remaining(game.Current)}";
+        var left = game.Remaining(game.Current) - Total;
+        return left < 0 || ((game.DoubleOut || game.MasterOut) && left == 1) ? $"{who} – to je přes, kolo neplatí" : $"{who} – zbyde {left}";
+    }
+
+    private void Key(string k)
+    {
+        info = "";
+        switch (k)
+        {
+            case "⌫":
+                if (calc) { if (darts.Count > 0) darts.RemoveAt(darts.Count - 1); }
+                else if (typed.Length > 0) typed = typed[..^1];
+                break;
+            default:
+                if (typed.Length < 3 && typed != "0") typed += k;   // kolo max. 180
+                break;
+        }
+    }
+
+    private void ToggleCalc()
+    {
+        if (calc && darts.Count > 0) typed = darts.Sum(d => d.Value).ToString();   // z terče na klávesnici: součet zůstane
+        darts.Clear();
+        calc = !calc;
+    }
+
+    private async Task Submit()
+    {
+        if (game == null || game.Finished) return;
+        var points = Total;
+        var who = game.Players[game.Current];
+        var result = game.Submit(points);
+        if (result == DartsResult.NeedsDouble)
+        {
+            var closed = await Note.ConfirmAsync(game.CloseQuestion,
+                game.MasterOut ? $"{who} je na nule. Poslední šipka šla do dvojitého nebo trojitého pole (nebo bullseye)?"
+                               : $"{who} je na nule. Poslední šipka šla do dvojitého pole (nebo bullseye)?", "Ano", "Ne");
+            result = game.Submit(points, closed);
+        }
+        info = result switch
+        {
+            DartsResult.Invalid => $"{points} třemi šipkami hodit nejde.",
+            DartsResult.Bust => $"{who} přehodil(a) – kolo neplatí.",
+            DartsResult.Win => "",
+            _ => $"{who}: {points}"
+        };
+        if (result != DartsResult.Invalid) { typed = ""; darts.Clear(); }
+    }
+
+    private void Undo()
+    {
+        if (game?.Undo() is { } prev)
+        {
+            game = prev;
+            info = "Vráceno.";
+        }
+    }
+
+    private async Task End()
+    {
+        if (game != null && !game.Finished &&
+            !await Note.ConfirmAsync("Konec hry?", "Rozehraná hra se zahodí.", "Konec", danger: true))
+            return;
+        game?.Clear();
+        Nav.NavigateTo("hry");
+    }
+}

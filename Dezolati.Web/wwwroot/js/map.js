@@ -7,6 +7,25 @@ window.dzMap = (function () {
     var filter = { onlyFav: false, showClosed: true, kinds: { pub: 1, bar: 1, restaurant: 1, biergarten: 1 } };
     var pubLayer = null, clusterLayer = null, friendLayer = null, meLayer = null, homeLayer = null, trhyLayer = null;
     var renderer = null;
+    // letecká mapa: v ČR ortofoto ČÚZK (WMS), jinde Esri World Imagery; přes to popisky silnic a míst (Esri)
+    var osmLayer = null, cuzkLayer = null, esriImagery = null, esriRoads = null, esriPlaces = null, aerial = false;
+    var CZ = { s: 48.55, w: 12.09, n: 51.06, e: 18.87 };
+    var ESRI = 'https://services.arcgisonline.com/ArcGIS/rest/services/';
+    function show(layer, on) {
+        if (!layer || !map) return;
+        if (on && !map.hasLayer(layer)) layer.addTo(map);
+        else if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+    }
+    function updateAerial() {
+        if (!map) return;
+        var c = map.getCenter();
+        var inCz = c.lat >= CZ.s && c.lat <= CZ.n && c.lng >= CZ.w && c.lng <= CZ.e;
+        show(osmLayer, !aerial);
+        show(cuzkLayer, aerial && inCz);
+        show(esriImagery, aerial && !inCz);
+        show(esriRoads, aerial);
+        show(esriPlaces, aerial);
+    }
     var trhyLines = [], trhyDots = [];   // event: pásy trhů (tloušťka podle přiblížení) a tečky při oddálení
 
     function trhyZoom() {
@@ -165,10 +184,23 @@ window.dzMap = (function () {
             if (map) { map.remove(); map = null; }
             map = L.map(elId, { zoomControl: false, attributionControl: true });
             renderer = L.svg({ padding: 0.5 });
-            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19,
+            osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19, zIndex: 1,
                 attribution: '© přispěvatelé <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-            }).addTo(map);
+            });
+            esriImagery = L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19, zIndex: 2, attribution: '© Esri, Maxar, Earthstar Geographics'
+            });
+            cuzkLayer = L.tileLayer.wms('https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer?', {
+                layers: '0', format: 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 19, zIndex: 3,
+                attribution: '© <a href="https://creativecommons.org/licenses/by/4.0/deed.cs" target="_blank" rel="noopener">ČÚZK, CC BY 4.0</a>'
+            });
+            esriRoads = L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19, zIndex: 4, attribution: 'popisky © Esri'
+            });
+            esriPlaces = L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19, zIndex: 5
+            });
             map.attributionControl.setPrefix(false);
             trhyLayer = L.layerGroup().addTo(map);   // event: zóny vánočních trhů (pod hospodami)
             homeLayer = L.layerGroup().addTo(map);
@@ -177,6 +209,8 @@ window.dzMap = (function () {
             friendLayer = L.layerGroup().addTo(map);
             meLayer = L.layerGroup().addTo(map);
             map.setView([lat, lon], zoom);
+            updateAerial();
+            map.on('moveend', updateAerial);
             map.on('moveend zoomend', scheduleRender);
             map.on('zoomend', trhyZoom);
             map.on('click', function () { if (!layerClicked) ref.invokeMethodAsync('OnMapClick'); });
@@ -249,6 +283,7 @@ window.dzMap = (function () {
             var c = map.getCenter();
             return [c.lat, c.lng];
         },
-        refresh: function () { if (map) { map.invalidateSize(); render(); } }
+        refresh: function () { if (map) { map.invalidateSize(); render(); } },
+        setAerial: function (on) { aerial = !!on; updateAerial(); }
     };
 })();

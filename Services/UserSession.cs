@@ -39,10 +39,31 @@ namespace Dezolati.Services
             }
         }
 
-        private static async Task LoadAsync(string uid)
+        /// <summary>
+        /// Profil z telefonu hned (lístek se nezasekne na slabém signálu), čerstvý ze serveru se dotáhne na pozadí.
+        /// Bez uloženého profilu (první spuštění) se čeká na server.
+        /// </summary>
+        private static Task LoadAsync(string uid)
         {
             DrinkQueue.HookConnectivity();
+            if (LocalCache.LoadProfile(uid) is not { } cached) return FetchAsync(uid);
 
+            Profile = cached.Profile;
+            LastDrinkAt = cached.LastDrinkAt;
+            LastDrinkDay = cached.LastDrinkDay;
+            ApplyPendingLastDrink(uid);
+            _ = Task.Run(async () =>
+            {
+                var before = (LastDrinkAt, LastDrinkDay);
+                try { await FetchAsync(uid); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Profil na pozadí: {ex.Message}"); }
+                if ((LastDrinkAt, LastDrinkDay) != before) RaiseDrinksChanged();   // jiný hospodský den → překreslit lístek
+            });
+            return Task.CompletedTask;
+        }
+
+        private static async Task FetchAsync(string uid)
+        {
             FsDoc? doc;
             try
             {

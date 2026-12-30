@@ -17,6 +17,10 @@
         {
             <div class="small center">@promileText</div>
         }
+        @if (togetherText != null)
+        {
+            <div class="small center">@togetherText</div>
+        }
         @if (busy)
         {
             <div class="spinner"></div>
@@ -299,7 +303,7 @@
     private string? userId;
     private bool isMe = true;
     private bool busy, busyAction;
-    private string? nowText, promileText;
+    private string? nowText, promileText, togetherText;
     private string? loadedFor;
 
     private List<(string, string)> summary = new();
@@ -395,7 +399,22 @@
         aliasText = isMe ? "" : FriendAliases.Of(userId) ?? "";
         months = new();
         monthsOpen = spendOpen = false;
+        togetherText = null;
+        if (!isMe) _ = ShowTogetherAsync(userId);
         await Load();
+    }
+
+    /// <summary>„🍻 Spolu jste pili 14 večerů, naposledy 28. 12.“</summary>
+    private async Task ShowTogetherAsync(string uid)
+    {
+        try
+        {
+            var map = await Together.GetAsync();
+            if (uid != userId || !map.TryGetValue(uid, out var t)) return;
+            togetherText = $"🍻 Spolu jste pili {Together.Evenings(t.Count)}" + (t.Last is DateTime l ? $", naposledy {l:d. M.}" : "");
+            StateHasChanged();
+        }
+        catch { }
     }
 
     private async Task Load()

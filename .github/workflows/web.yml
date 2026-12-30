@@ -43,6 +43,9 @@ jobs:
           mkdir -p Dezolati.Web/wwwroot/data
           gh release download katalog -R "${{ github.repository }}" -p hospody-cz.csv.gz -D Dezolati.Web/wwwroot/data --clobber \
             || echo "Katalog se nepodařilo stáhnout – web si hospody dotáhne z Overpassu"
+          # zahraničí (hospody-svet.yml): index + katalogy zemí, kde někdo z appky byl
+          gh release download katalog -R "${{ github.repository }}" -p katalog.json -p 'hospody-*.csv.gz' \
+            -D Dezolati.Web/wwwroot/data --clobber || echo "Katalogy zahraničí zatím nejsou"
           ls -l Dezolati.Web/wwwroot/data || true
 
       - name: Sestavit web

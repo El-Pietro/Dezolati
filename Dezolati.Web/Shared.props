@@ -47,5 +47,10 @@
     <Compile Include="$(MSBuildThisFileDirectory)..\Services\PubService.cs" Link="Shared\Services\PubService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\Services\OsmReports.cs" Link="Shared\Services\OsmReports.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\Services\OsmHours.cs" Link="Shared\Services\OsmHours.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Services\PubMates.cs" Link="Shared\Services\PubMates.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Services\ReleaseNotes.cs" Link="Shared\Services\ReleaseNotes.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Services\Tutorial.cs" Link="Shared\Services\Tutorial.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Services\Together.cs" Link="Shared\Services\Together.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Services\DartBoard.cs" Link="Shared\Services\DartBoard.cs" />
   </ItemGroup>
 </Project>

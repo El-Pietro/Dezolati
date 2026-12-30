@@ -53,8 +53,10 @@
             <div class="field-label" style="margin:0">Poznávat hospodu podle polohy:</div>
             <button class="link" @onclick="@(() => Info("detect"))">(info)</button>
         </div>
-        <div class="grid2">
-            <Chip Text="Poznávat" Selected="@detectPub" OnClick="@(() => SetDetect(true))" />
+        @* Ručně = GPS se na místo nepoužije (komu v hospodě lítá poloha), místo se vybírá na lístku *@
+        <div class="grid3">
+            <Chip Text="Poznávat" Selected="@(detectPub && !PlaceOverride.ManualMode)" OnClick="@(() => SetDetect(true))" />
+            <Chip Text="Ručně" Selected="@(detectPub && PlaceOverride.ManualMode)" OnClick="@(() => SetDetect(true, manual: true))" />
             <Chip Text="Nepoznávat" Selected="@(!detectPub)" OnClick="@(() => SetDetect(false))" />
         </div>
 
@@ -126,7 +128,8 @@
         <PencilButton Text="Uložit změny" Class="mt24" Disabled="saving" OnClick="Save" />
 
         <div class="small center" style="margin-top:18px">Dezoláti @AppInfo.Current.VersionString</div>
-        <div class="small soft center">Na webu nejsou kostky, šipky a připomínky. Ty jsou v appce pro Android.</div>
+        <PencilButton Text="Co je nového" Variant="PencilVariant.Secondary" Small="true" OnClick="@(() => Nav.NavigateTo("novinky"))" />
+        <div class="small soft center">Na webu nejsou připomínky „nezapomněl jsi zapsat?“. Ty jsou v appce pro Android.</div>
         @if (Events.IsAdmin)
         {
             @* jen pro správce: event v předstihu (náhled vzhledu a map; odznaky server před začátkem nepočítá) *@
@@ -144,6 +147,8 @@
             </div>
             <div class="small soft">@EventInfo</div>
             <PencilButton Text="Načíst event znovu" Variant="PencilVariant.Secondary" Small="true" OnClick="@(() => SetPreview(Events.Preview, reload: true))" />
+            @* jednorázově: společné večery ze starých zápisů (Nejlepší přátelé) *@
+            <PencilButton Text="Dopočítat společné večery" Variant="PencilVariant.Secondary" Small="true" OnClick="BackfillTogether" />
         }
         <div class="section-head" style="margin-top:14px" @onclick="() => pwOpen = !pwOpen">
             <div class="heading">Změnit heslo</div>
@@ -283,12 +288,13 @@
     }
 
     /// <summary>Poznávání hospody – jen v tomhle prohlížeči. Vypnutí vypne i hlášení „i kde“.</summary>
-    private async Task SetDetect(bool on)
+    private async Task SetDetect(bool on, bool manual = false)
     {
-        if (on == detectPub) return;
-        if (on && !await EnsureLocationAsync()) return;
+        if (on == detectPub && manual == PlaceOverride.ManualMode) return;
+        if (on && !manual && !await EnsureLocationAsync()) return;   // ručně polohu nepotřebuje
         detectPub = on;
         PushService.DetectPub = on;
+        PlaceOverride.ManualMode = manual;
         if (!on && shareLevel == 2)
         {
             shareLevel = 1;
@@ -355,7 +361,8 @@
                 "Že piju – jen „X si právě dal pivo“.\n" +
                 "Nehlásit – kámošům nic nepřijde a mezi pijícími nebudeš.\n\nPlatí pro appku i web."),
             "detect" => ("Poznávat hospodu",
-                "Při zápisu se podívá, jestli jsi do 60 m od hospody (nebo doma). Uvidíš to na lístku a ve statistikách „kde nejčastěji piješ“ – ty vidí i kámoši. Poloha se nikam neukládá. Platí jen v tomhle prohlížeči."),
+                "Při zápisu se podívá, jestli jsi do 60 m od hospody (nebo doma). Uvidíš to na lístku a ve statistikách „kde nejčastěji piješ“ – ty vidí i kámoši. Poloha se nikam neukládá. Platí jen v tomhle prohlížeči.\n\n" +
+                "Ručně – když ti v hospodě lítá poloha: podle GPS se místo neurčuje. Ťukni na lístku na „📍“ a vyber hospodu (i na mapě). Platí celý večer."),
             "home" => ("Domov",
                 (HomePlace.IsSet ? "Nastavený. " : "Nenastavený – pití doma se počítá jako „jinde“. ") +
                 "Pití do 80 m od domova se počítá jako „doma“. Poloha domova zůstává jen v tomhle prohlížeči."),
@@ -508,5 +515,18 @@
         FriendBadge.Reset();
         AuthSession.SignOut();
         Nav.NavigateTo("prihlaseni", replace: true);
+    }
+
+    private async Task BackfillTogether()
+    {
+        if (!await Note.ConfirmAsync("Společné večery", "Projde všechny zápisy v hospodách a dopočítá, kdo s kým pil. Co už je spočítané, přeskočí.", "Dopočítat"))
+            return;
+        string msg;
+        using (Note.Busy("Společné večery", "Počítám…"))
+        {
+            try { msg = await Together.BackfillAsync(); }
+            catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+        }
+        await Note.AlertAsync("Společné večery", msg);
     }
 }
