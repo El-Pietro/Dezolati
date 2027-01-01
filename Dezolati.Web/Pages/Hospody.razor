@@ -222,7 +222,7 @@
         PubCatalog.Changed += OnCatalogChanged;
         Favorites.Changed += OnCatalogChanged;
         // poloha hned, souběžně s hospodami
-        centered = mode == Mode.Normal && FocusLat == null ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
+        centered = mode == Mode.Normal && FocusLat == null && string.IsNullOrEmpty(FocusZabava) ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
         await LoadAsync();
     }
 
@@ -245,7 +245,7 @@
                 if (pub != null) ShowCard(pub, null);
                 await JS.InvokeVoidAsync("dzMap.flyTo", fl, fo, 17);
             }
-            else if (mode == Mode.Normal)
+            else if (mode == Mode.Normal && string.IsNullOrEmpty(FocusZabava))
             {
                 await centered;
                 if (lastMe is { } me && PubService.Nearest(me.Lat, me.Lon, 60) is { } near)

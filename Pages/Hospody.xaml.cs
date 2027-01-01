@@ -369,7 +369,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
     private async Task LoadPubsAsync(bool force = false)
     {
         // poloha hned, souběžně s hospodami (dřív až po načtení katalogu → na slabém signálu mapa visela na Brně)
-        var centered = focus == null && !HomeCard.IsVisible ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
+        var centered = focus == null && focusZabava == null && !HomeCard.IsVisible ? CenterOnMeAsync(silent: true) : Task.CompletedTask;
         LoadingBox.IsVisible = true;
         LoadingSpinner.IsRunning = true;
         RetryButton.IsVisible = false;
@@ -933,6 +933,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
     private MemoryLayer? zabavyLayer;
     private bool showAllZabavy = Preferences.Get("map_zabavy", false);
     private string? focusZabava;
+    private DateTime zabavaFocusedAt = DateTime.MinValue;
 
     private void OnFilterZabavyClicked(object sender, EventArgs e)
     {
@@ -989,6 +990,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
         var z = await Zabavy.FindAsync(key);
         await ShowZabavyAsync();
         focusZabava = null;
+        zabavaFocusedAt = DateTime.UtcNow;
         if (z?.Lat is not double la || z.Lon is not double lo) return;
         HideCard();
         FilterCard.IsVisible = false;
@@ -1104,6 +1106,8 @@ public partial class Hospody : ContentPage, IQueryAttributable
     /// <summary>Najde polohu, vycentruje mapu a nabídne nejbližší hospodu.</summary>
     private async Task CenterOnMeAsync(bool silent, bool move = true)
     {
+        // přišlo se ukázat zábavu → poloha (GPS doběhne později) mapu nepřesune ke mně
+        if (silent && (focusZabava != null || DateTime.UtcNow - zabavaFocusedAt < TimeSpan.FromSeconds(60))) move = false;
         try
         {
             var status = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
