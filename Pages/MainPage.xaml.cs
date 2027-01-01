@@ -350,9 +350,13 @@ namespace Dezolati.Pages
 
         private void ShowBadge()
         {
-            var n = FriendBadge.Count;
+            // žádosti na Přátelích, pozvánky čekající na odpověď na Akcích
+            var n = FriendBadge.Requests;
             FriendBadgeLabel.Text = n > 9 ? "9+" : n.ToString();
             FriendBadgeView.IsVisible = n > 0;
+            var inv = FriendBadge.Invites;
+            AkceBadgeLabel.Text = inv > 9 ? "9+" : inv.ToString();
+            AkceBadgeView.IsVisible = inv > 0;
         }
 
         private static bool _whatsNewChecked;
@@ -634,6 +638,9 @@ namespace Dezolati.Pages
         {
             await Shell.Current.GoToAsync("//Settings");
         }
+
+        private async void OnAkceHubClicked(object sender, EventArgs e) =>
+            await Shell.Current.GoToAsync("//AkceHub");
 
         private async void OnGamesClicked(object sender, EventArgs e) =>
             await Shell.Current.GoToAsync("//Hry");

@@ -15,6 +15,11 @@
         public static int Count { get; private set; }
         private static int _requests, _invites;
 
+        /// <summary>Žádosti o přátelství (odznak na Přátelích).</summary>
+        public static int Requests => _requests;
+        /// <summary>Pozvánky čekající na odpověď (odznak na Akcích).</summary>
+        public static int Invites => _invites;
+
         /// <summary>Počet se změnil (může přijít z jiného vlákna).</summary>
         public static event Action? Changed;
 

@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Dezolati.Controls"
+             x:Class="Dezolati.Pages.ZabavyPage">
+    <Grid RowDefinitions="Auto, *">
+        <Image Grid.RowSpan="2" Source="{AppThemeBinding Light=woodlight.jpg, Dark=wooddark.jpg}" Aspect="AspectFill" />
+        <BoxView Grid.Row="0" HeightRequest="0" Color="Transparent" InputTransparent="True" Margin="{DynamicResource TopBarMargin}" />
+        <controls:PencilButton Grid.Row="0" Variant="Outline" Text="Zpět" IsVisible="{OnPlatform Default=True, Android=False}"
+                               HorizontalOptions="Start" Margin="{DynamicResource TopBarMargin}" Clicked="OnZpetClicked" />
+
+        <!-- Zábavy kapel: filtry (kdy, jak daleko, které kapely) + tabulka po dnech; ťuk na řádek = detail -->
+        <Border Grid.Row="1" Style="{StaticResource Listek}">
+            <Grid RowDefinitions="Auto, Auto, Auto, Auto, *" RowSpacing="6">
+                <Label Grid.Row="0" Text="🎸 Zábavy" Style="{StaticResource Title}" Margin="0" />
+                <Grid Grid.Row="1" x:Name="WhenRow" ColumnDefinitions="*, *, *" ColumnSpacing="6" />
+                <Grid Grid.Row="2" x:Name="KmRow" ColumnDefinitions="*, *, *, *" ColumnSpacing="6" />
+                <FlexLayout Grid.Row="3" x:Name="BandsRow" Wrap="Wrap" JustifyContent="Start" />
+                <ScrollView Grid.Row="4">
+                    <VerticalStackLayout x:Name="ListBox" Spacing="2" />
+                </ScrollView>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentPage>

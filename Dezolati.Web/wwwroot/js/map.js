@@ -5,7 +5,7 @@ window.dzMap = (function () {
     var map = null, ref = null;
     var pubs = [];            // [id, lat, lon, kind, name, flags]  flags: 1 zavřeno, 2 přidané, 4 oblíbené
     var filter = { onlyFav: false, showClosed: true, kinds: { pub: 1, bar: 1, restaurant: 1, biergarten: 1 } };
-    var pubLayer = null, clusterLayer = null, friendLayer = null, meLayer = null, homeLayer = null, trhyLayer = null;
+    var pubLayer = null, clusterLayer = null, friendLayer = null, meLayer = null, homeLayer = null, trhyLayer = null, zabavyLayer = null;
     var renderer = null;
     // letecká mapa: všude Esri World Imagery, přes ni průhledné ortofoto ČÚZK (kde končí ČR, prosvitne Esri); navrch popisky (Esri)
     var osmLayer = null, cuzkLayer = null, esriImagery = null, esriRoads = null, esriPlaces = null, aerial = false;
@@ -203,6 +203,7 @@ window.dzMap = (function () {
             });
             map.attributionControl.setPrefix(false);
             trhyLayer = L.layerGroup().addTo(map);   // event: zóny vánočních trhů (pod hospodami)
+            zabavyLayer = L.layerGroup().addTo(map); // zábavy kapel (uložené / všechny)
             homeLayer = L.layerGroup().addTo(map);
             pubLayer = L.layerGroup().addTo(map);
             clusterLayer = L.layerGroup().addTo(map);
@@ -241,6 +242,18 @@ window.dzMap = (function () {
                 trhyDots.push(dot);
             });
             trhyZoom();
+        },
+        // zábavy kapel: [{ key, lat, lon, label, saved }] → fialové tečky s popiskem, ťuk = detail v C#
+        setZabavy: function (json) {
+            if (!zabavyLayer) return;
+            zabavyLayer.clearLayers();
+            JSON.parse(json || '[]').forEach(function (z) {
+                var m = L.circleMarker([z.lat, z.lon], {
+                    radius: z.saved ? 9 : 7, color: '#F5F5DC', weight: 2, fillColor: '#7B3FA0', fillOpacity: z.saved ? 1 : 0.75
+                }).on('click', clicked(function () { ref.invokeMethodAsync('OnZabavaClick', z.key); }));
+                m.bindTooltip(z.label, { permanent: true, direction: 'top', offset: [0, -8], className: 'zab-tip' });
+                m.addTo(zabavyLayer);
+            });
         },
         setPubs: function (json) {
             pubs = JSON.parse(json);

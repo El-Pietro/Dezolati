@@ -124,7 +124,7 @@
                                            FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                            CommandParameter="biergarten" Clicked="OnFilterKindClicked" />
                 </Grid>
-                <Grid x:Name="FilterLastRow" ColumnDefinitions="*, *, *" ColumnSpacing="8">
+                <Grid x:Name="FilterLastRow" ColumnDefinitions="*, *, *, *" ColumnSpacing="6">
                     <controls:PencilButton x:Name="FClosed" Grid.Column="0" Text="I zavřené" Variant="Secondary"
                                            FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                            Clicked="OnFilterClosedClicked" />
@@ -132,7 +132,11 @@
                     <controls:PencilButton x:Name="FTrhy" Grid.Column="1" Text="Trhy" Variant="Secondary"
                                            FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                            Clicked="OnFilterTrhyClicked" />
-                    <controls:PencilButton Grid.Column="2" Text="Hotovo" Variant="Primary"
+                    <!-- zábavy kapel: všechny (uložené jsou na mapě vždy) -->
+                    <controls:PencilButton x:Name="FZabavy" Grid.Column="2" Text="Zábavy" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnFilterZabavyClicked" />
+                    <controls:PencilButton Grid.Column="3" Text="Hotovo" Variant="Primary"
                                            FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
                                            Clicked="OnFilterDoneClicked" />
                 </Grid>

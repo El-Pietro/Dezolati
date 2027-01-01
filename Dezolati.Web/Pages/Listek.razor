@@ -10,11 +10,20 @@
     <div class="spacer"></div>
     <PencilButton Variant="PencilVariant.Outline" Text="Hry" OnClick="@(() => Nav.NavigateTo("hry"))" />
     <div class="spacer"></div>
+    @* Akce: zábavy, Suchý únor, pozvánky, akce u kámošů – odznak = pozvánky čekající na odpověď *@
+    <div class="badge-wrap">
+        <PencilButton Variant="PencilVariant.Outline" Text="Akce" OnClick="@(() => Nav.NavigateTo("akce-prehled"))" />
+        @if (FriendBadge.Invites > 0)
+        {
+            <span class="badge">@(FriendBadge.Invites > 9 ? "9+" : FriendBadge.Invites.ToString())</span>
+        }
+    </div>
+    <div class="spacer"></div>
     <div class="badge-wrap">
         <PencilButton Variant="PencilVariant.Outline" Text="Přátelé" OnClick="@(() => Nav.NavigateTo("pratele"))" />
-        @if (FriendBadge.Count > 0)
+        @if (FriendBadge.Requests > 0)
         {
-            <span class="badge">@(FriendBadge.Count > 9 ? "9+" : FriendBadge.Count.ToString())</span>
+            <span class="badge">@(FriendBadge.Requests > 9 ? "9+" : FriendBadge.Requests.ToString())</span>
         }
     </div>
 </div>

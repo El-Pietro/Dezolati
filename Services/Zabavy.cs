@@ -18,6 +18,11 @@ namespace Dezolati.Services
         [property: JsonPropertyName("ocr")] bool Ocr = false)
     {
         public DateTime Day => DateTime.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        /// <summary>Stabilní klíč akce (uložené na mapě, odkaz z detailu).</summary>
+        public string Key => $"{Band}|{Date}|{Town ?? Place}";
+        public string Where => Town ?? Place ?? "?";
+        public string What => string.IsNullOrWhiteSpace(Name) ? "akce" : Name!;
     }
 
     /// <summary>
@@ -80,6 +85,91 @@ namespace Dezolati.Services
             var what = string.Join(" – ", new[] { z.Town ?? z.Place, z.Name }.Where(s => !string.IsNullOrWhiteSpace(s)));
             return $"{day}{(z.Time != null ? " " + z.Time : "")} · {what} ({z.Band}){(km is double k && k >= 1 ? $" · {k:0} km" : "")}{(z.Ocr ? " *" : "")}";
         }
+
+        // ---------------- filtry a uložené na mapě ----------------
+
+        /// <summary>Kapely, které v seznamu jsou (pro filtr).</summary>
+        public static List<string> Bands(List<Zabava> all) => all.Select(z => z.Band).Distinct().OrderBy(b => b, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+        private const string KeySaved = "zabavy_ulozene";
+        private const string KeyHiddenBands = "zabavy_skryte_kapely";
+
+        public static HashSet<string> Saved
+        {
+            get
+            {
+                try { return JsonSerializer.Deserialize<HashSet<string>>(Preferences.Get(KeySaved, "[]")) ?? new(); }
+                catch { return new(); }
+            }
+        }
+
+        public static bool IsSaved(Zabava z) => Saved.Contains(z.Key);
+
+        /// <summary>Uložit / odebrat z mapy (jen v telefonu). Vrací nový stav.</summary>
+        public static bool ToggleSaved(Zabava z)
+        {
+            var s = Saved;
+            var on = !s.Remove(z.Key);
+            if (on) s.Add(z.Key);
+            Preferences.Set(KeySaved, JsonSerializer.Serialize(s));
+            SavedChanged?.Invoke();
+            return on;
+        }
+
+        public static event Action? SavedChanged;
+
+        /// <summary>Uložené akce, které ještě neproběhly (a mají polohu).</summary>
+        public static async Task<List<Zabava>> SavedUpcomingAsync()
+        {
+            var s = Saved;
+            if (s.Count == 0) return new();
+            return (await GetAsync()).Where(z => s.Contains(z.Key) && z.Day >= DateTime.Today && z.Lat != null && z.Lon != null).ToList();
+        }
+
+        public static async Task<Zabava?> FindAsync(string key) => (await GetAsync()).FirstOrDefault(z => z.Key == key);
+
+        /// <summary>Kapely vypnuté ve filtru (pamatuje si telefon).</summary>
+        public static HashSet<string> HiddenBands
+        {
+            get
+            {
+                try { return JsonSerializer.Deserialize<HashSet<string>>(Preferences.Get(KeyHiddenBands, "[]")) ?? new(); }
+                catch { return new(); }
+            }
+            set => Preferences.Set(KeyHiddenBands, JsonSerializer.Serialize(value));
+        }
+
+        /// <summary>Filtr zábav: dní dopředu (0 = víkend), km (0 = bez omezení), bez skrytých kapel.</summary>
+        public static List<(Zabava Z, double? Km)> Filter(List<Zabava> all, int days, double km, HashSet<string> hiddenBands)
+        {
+            var today = DateTime.Today;
+            DateTime until;
+            if (days == 0)
+            {
+                // „tento víkend“: do neděle (v neděli jen dnešek)
+                var toSunday = ((int)DayOfWeek.Sunday - (int)today.DayOfWeek + 7) % 7;
+                until = today.AddDays(toSunday);
+            }
+            else until = today.AddDays(days);
+            var here = Here;
+            return all.Where(z => z.Day >= today && z.Day <= until && !hiddenBands.Contains(z.Band))
+                .Select(z => (z, Km: here is { } h && z.Lat is double la && z.Lon is double lo
+                    ? (double?)PubCatalog.DistanceMeters(h.Lat, h.Lon, la, lo) / 1000 : null))
+                .Where(x => km <= 0 || x.Km == null || x.Km <= km)
+                .OrderBy(x => x.z.Day).ThenBy(x => x.z.Time ?? "99").ThenBy(x => x.Km ?? 999).ToList();
+        }
+
+        /// <summary>Detail akce jako text (mini karta).</summary>
+        public static string Detail(Zabava z, double? km)
+        {
+            var when = z.Day.ToString("dddd d. M. yyyy", Cs) + (z.Time != null ? $", začátek {z.Time}" : "");
+            var lines = new List<string> { $"🎸 Hraje: {z.Band}", $"📅 {when}", $"📍 {z.Place ?? z.Town ?? "?"}" };
+            if (km is double k) lines.Add($"🚗 asi {k:0} km od tebe");
+            if (z.Ocr) lines.Add("\n(přečteno z obrázku na webu kapely – může být nepřesné)");
+            return string.Join("\n", lines);
+        }
+
+        public static string DayHeader(DateTime d) => d.ToString("dddd d. M.", Cs);
 
         /// <summary>Pátek od poledne a sobota: jednou za víkend „Tenhle víkend v okolí…“ (null = nic / už bylo).</summary>
         public static async Task<string?> WeekendTextAsync()

@@ -334,7 +334,7 @@ public partial class Pozvanky : ContentPage
     protected override bool OnBackButtonPressed()
     {
         if (Listek.DismissActive()) return true;
-        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//Friends"));
+        Dispatcher.Dispatch(async () => await Shell.Current.GoToAsync("//AkceHub"));
         return true;
     }
 }

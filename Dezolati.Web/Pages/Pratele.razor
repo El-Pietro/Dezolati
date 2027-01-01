@@ -40,53 +40,7 @@
                 }
             </div>
         }
-        @if (SuchyUnor.ActiveYear is int sy)
-        {
-            @* Suchý únor (leden – 7. 3.): kdo z kámošů drží; ťuk na nadpis = všichni v appce *@
-            var mineIds = friends.Select(f => f.UserId).Append(AuthSession.Uid).ToHashSet();
-            var names = friends.ToDictionary(f => f.UserId, f => f.Display);
-            <div class="small" style="margin-bottom:6px">
-                <div style="cursor:pointer;text-decoration:@(suchy.Count > 0 ? "underline" : "none")" @onclick="@(() => ShowSuchyAll(sy))">🏜️ Suchý únor @sy</div>
-                @if (!SuchyUnor.Started(sy))
-                {
-                    <div class="soft">Od 1. 2. kdo si cokoli zapíše, vypadne – a kámoši se to dozví.</div>
-                }
-                @foreach (var e in SuchyUnor.Ranked(suchy.Where(x => mineIds.Contains(x.Uid)), sy).Take(6))
-                {
-                    <div>@(e.Uid == AuthSession.Uid ? "Ty" : names.GetValueOrDefault(e.Uid, e.Nick)) – @SuchyUnor.Status(e, sy)</div>
-                }
-                @if (suchy.Count(x => !mineIds.Contains(x.Uid)) is int others && others > 0)
-                {
-                    <div class="soft">+ @Cz.Plural(others, "další člověk", "další lidi", "dalších lidí") v appce</div>
-                }
-                @if (!suchy.Any(x => x.Uid == AuthSession.Uid) && SuchyUnor.JoinOpen(sy))
-                {
-                    <PencilButton Text="Jdu do toho 🏜️" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => JoinSuchy(sy))" />
-                }
-            </div>
-        }
-        @if (zabavy.Count > 0)
-        {
-            @* zábavy kapel v okolí (Services/Zabavy.cs) – ťuk na nadpis = všechny do 60 dní *@
-            <div class="small" style="margin-bottom:6px">
-                <div style="cursor:pointer;text-decoration:underline" @onclick="ShowZabavy">🎸 Zábavy v okolí</div>
-                @foreach (var (z, km) in zabavy.Take(4))
-                {
-                    <div>@Zabavy.Line(z, km)</div>
-                }
-                @if (zabavy.Count > 4)
-                {
-                    <div class="soft">a další @(zabavy.Count - 4) (ťukni na nadpis)</div>
-                }
-            </div>
-        }
-        <PencilButton Text="@(Pozvani.WaitingCount > 0 ? $"Pozvánky ({Pozvani.WaitingCount} čeká)" : "Pozvánky do hospody")"
-                      Variant="@(Pozvani.WaitingCount > 0 ? PencilVariant.Primary : PencilVariant.Secondary)" Small="true"
-                      OnClick="@(() => Nav.NavigateTo("pozvanky"))" />
-        @{ var akceWaiting = AkceService.Mine.Count(a => !a.Over && a.MyStatus is null or "wait"); var akceRunning = AkceService.Mine.Any(a => a.Going && a.Running); }
-        <PencilButton Text="@(akceRunning ? "Akce právě běží 🎉" : akceWaiting > 0 ? $"Akce u kámošů ({akceWaiting} čeká) 🎉" : "Akce u kámošů (beta) 🎉")"
-                      Variant="@(akceRunning || akceWaiting > 0 ? PencilVariant.Primary : PencilVariant.Secondary)" Small="true"
-                      OnClick="@(() => Nav.NavigateTo("akce"))" />
+        @* Suchý únor, zábavy, pozvánky a akce u kámošů jsou na stránce Akce (/akce-prehled) *@
 
         @if (pushHint != null)
         {
@@ -281,9 +235,6 @@
             StateHasChanged();
             if (suggestOpen) _ = LoadSuggestionsAsync();
             _ = InvokeAsync(async () => { try { together = await Together.GetAsync(); StateHasChanged(); } catch { } });
-            if (SuchyUnor.ActiveYear is int sy)
-                _ = InvokeAsync(async () => { try { suchy = await SuchyUnor.GetAsync(sy); StateHasChanged(); } catch { } });
-            _ = InvokeAsync(async () => { try { zabavy = Zabavy.Near(await Zabavy.GetAsync(), 14, 35); StateHasChanged(); } catch { } });
             await LoadNowAsync();
         }
         catch (Exception ex)
@@ -325,48 +276,6 @@
         var text = string.Join("\n", list.Select((f, i) => $"{Together.Medal(i)}{f.Display} – {Together.Evenings(together[f.UserId].Count)}"));
         await Note.AlertAsync("S kým nejvíc piješ",
             text + "\n\n(společný večer = ten den jste oba pili ve stejné hospodě nebo kousek od sebe)", "Na zdraví!");
-    }
-
-    // ---------------- zábavy kapel ----------------
-
-    private List<(Zabava Z, double? Km)> zabavy = new();
-
-    private async Task ShowZabavy()
-    {
-        var all = Zabavy.Near(await Zabavy.GetAsync(), 60, 60);
-        await Note.AlertAsync("🎸 Zábavy v okolí",
-            (all.Count == 0 ? "Nic." : string.Join("\n", all.Select(x => Zabavy.Line(x.Z, x.Km)))) +
-            "\n\n(termíny z webů kapel – Arcus, Prorock, Akcent, Sprint, Emergency, Tandem; * = přečteno z obrázku, může být nepřesné)", "Jdu tam");
-    }
-
-    // ---------------- Suchý únor ----------------
-
-    private List<SuchyEntry> suchy = new();
-
-    private async Task JoinSuchy(int year)
-    {
-        if (await Note.ShowAsync($"Suchý únor {year}",
-                "Celý únor ani kapka. První zápis v únoru = vypadneš a kámošům přijde oznámení. Odhlásit se nejde.",
-                ("Jdu do toho", PencilVariant.Primary), ("Radši ne", PencilVariant.Secondary)) != "Jdu do toho") return;
-        try
-        {
-            await SuchyUnor.JoinAsync(year);
-            suchy = await SuchyUnor.GetAsync(year, force: true);
-        }
-        catch (Exception ex)
-        {
-            await Note.AlertAsync("Suchý únor", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message);
-        }
-    }
-
-    private async Task ShowSuchyAll(int year)
-    {
-        if (suchy.Count == 0) return;
-        var names = friends.ToDictionary(f => f.UserId, f => f.Display);
-        var ranked = SuchyUnor.Ranked(suchy, year);
-        var text = string.Join("\n", ranked.Select((e, i) =>
-            $"{i + 1}. {(e.Uid == AuthSession.Uid ? "Ty" : names.GetValueOrDefault(e.Uid, e.Nick))} – {SuchyUnor.Status(e, year)}"));
-        await Note.AlertAsync($"Suchý únor {year}", $"Drží {ranked.Count(e => e.OutDay == null)} z {suchy.Count}.\n\n{text}", "Na zdraví! (vodou)");
     }
 
     private sealed record FriendGroup(string? Title, string? Note, bool Soft, List<(UserModel F, DrinkingFriend? Now, string? Suffix)> Rows, string? PubId = null);

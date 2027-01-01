@@ -168,6 +168,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .mt12 { margin-top: 12px; }
 .row-between { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+/* zábavy kapel (Pages/Zabavy.razor, mapa) */
+.zab-tip { font-family: Caveat, cursive; font-size: 14px; background: rgba(245,245,220,.9); border: 1px solid #7B3FA0; color: #3C1E5A; padding: 0 5px; box-shadow: none; }
+.zab-day { margin-top: 10px; }
+.zab-row { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px; padding: 3px 0; cursor: pointer; align-items: start; }
+.zab-row .w { font-family: CaveatBold, Caveat, cursive; text-decoration: underline; }
+.zab-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.zab-chips > * { flex: 0 0 auto; }
+.zab-chips .pencil { width: auto; padding: 0 16px; }
 .mt24 { margin-top: 24px; }
 
 /* ---------------- vstupy ---------------- */

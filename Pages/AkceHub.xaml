@@ -1,0 +1,37 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Dezolati.Controls"
+             x:Class="Dezolati.Pages.AkceHub">
+    <Grid RowDefinitions="Auto, *">
+        <Image Grid.RowSpan="2" Source="{AppThemeBinding Light=woodlight.jpg, Dark=wooddark.jpg}" Aspect="AspectFill" />
+        <BoxView Grid.Row="0" HeightRequest="0" Color="Transparent" InputTransparent="True" Margin="{DynamicResource TopBarMargin}" />
+        <controls:PencilButton Grid.Row="0" Variant="Outline" Text="Zpět" IsVisible="{OnPlatform Default=True, Android=False}"
+                               HorizontalOptions="Start" Margin="{DynamicResource TopBarMargin}" Clicked="OnZpetClicked" />
+
+        <!-- Akce: zábavy kapel, Suchý únor, pozvánky do hospody, akce u kámošů (dřív vše na Kámoších) -->
+        <Border Grid.Row="1" Style="{StaticResource Listek}">
+            <ScrollView>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="Akce" Style="{StaticResource Title}" />
+
+                    <Label Text="🎸 Zábavy v okolí" Style="{StaticResource Heading}" />
+                    <VerticalStackLayout x:Name="ZabavyBox" Spacing="2" />
+                    <controls:PencilButton Text="Všechny zábavy" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnAllZabavyClicked" />
+
+                    <VerticalStackLayout x:Name="SuchyBox" Spacing="2" IsVisible="False" Margin="0,12,0,0" />
+
+                    <Label Text="🍻 S kámoši" Style="{StaticResource Heading}" Margin="0,12,0,0" />
+                    <controls:PencilButton x:Name="InvitesButton" Text="Pozvánky do hospody" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnInvitesClicked" />
+                    <controls:PencilButton x:Name="AkceButton" Text="Akce u kámošů (beta) 🎉" Variant="Secondary"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnAkceClicked" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Border>
+    </Grid>
+</ContentPage>

@@ -28,6 +28,7 @@ public static class TutorialView
             "rocenka" => RocenkaPreview(),
             "widget" => WidgetPreview(),
             "misc16" => Misc16(),
+            "zabavy" => ZabavyPreview(),
             _ => ListekPreview()
         };
         // náhled jako výstřižek papíru
@@ -151,6 +152,16 @@ public static class TutorialView
         var emojis = new[] { "🍺", "🍷", "🥃", "🍹" };
         for (var i = 0; i < emojis.Length; i++) grid.Add(Chip(emojis[i], false), i, 0);
         stack.Add(grid);
+        return stack;
+    }
+
+    private static View ZabavyPreview()
+    {
+        var stack = new VerticalStackLayout { Spacing = 2 };
+        stack.Add(Small("🎸 Zábavy v okolí"));
+        stack.Add(Line("so 23. 1.", "Blansko – Skautský ples"));
+        stack.Add(Line("pá 29. 1.", "Jedovnice – ples SK"));
+        stack.Add(Line("so 30. 1.", "Sloup – farní ples"));
         return stack;
     }
 

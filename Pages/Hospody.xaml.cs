@@ -200,6 +200,14 @@ public partial class Hospody : ContentPage, IQueryAttributable
             if (appeared && loaded) Dispatcher.Dispatch(ApplyFocus);
             return;   // jinak se použije po načtení hospod (OnAppearing → LoadPubsAsync)
         }
+        // z detailu zábavy: ukázat akci na mapě
+        if (query.TryGetValue("zabava", out var zk) && zk is string zkey && zkey.Length > 0)
+        {
+            focusZabava = zkey;
+            query.Clear();
+            if (appeared && loaded) Dispatcher.Dispatch(async () => await ApplyZabavaFocusAsync());
+            return;
+        }
         if (!(query.TryGetValue("mode", out var m) && m as string is "home" or "pick")) return;
         picking = m as string == "pick";
         query.Clear();   // ať se režim domova neotevře znovu při každém návratu na mapu
@@ -230,7 +238,9 @@ public partial class Hospody : ContentPage, IQueryAttributable
             // návrat z profilu hospody – mohl se změnit název, zavřít nebo smazat
             ShowPubs(await PubCatalog.GetAsync());
             if (focus != null) ApplyFocus();
+            else if (focusZabava != null) await ApplyZabavaFocusAsync();
             _ = ShowFriendsAsync();
+            _ = ShowZabavyAsync();
             if (selected != null && PubCard.IsVisible)
             {
                 if (PubService.Find(selected.Id) == null) HideCard();
@@ -319,7 +329,9 @@ public partial class Hospody : ContentPage, IQueryAttributable
         meLayer = new MemoryLayer("Já") { Style = null };
         homeLayer = new MemoryLayer("Domov") { Style = null };
         trhyLayer = new MemoryLayer("Trhy") { Style = null, IsMapInfoLayer = true };
+        zabavyLayer = new MemoryLayer("Zábavy") { Style = null, IsMapInfoLayer = true };
         map.Layers.Add(trhyLayer);   // pod hospodami
+        map.Layers.Add(zabavyLayer); // zábavy kapel (uložené / všechny)
         friendsLayer = new MemoryLayer("Kámoši") { Style = null, IsMapInfoLayer = true };
         map.Layers.Add(homeLayer);
         map.Layers.Add(pubLayer);
@@ -373,6 +385,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
             LoadingBox.IsVisible = false;
 
             if (focus != null) ApplyFocus();             // přišlo se ze statistik kámoše → tam, ne ke mně
+            else if (focusZabava != null) await ApplyZabavaFocusAsync();   // z detailu zábavy → na ni
             else if (HomeCard.IsVisible && (picking ? MapPick.Start ?? HomePlace.Location : HomePlace.Location) != null) { }   // domov / výběr místa: zůstat na zadaném bodě
             else
             {
@@ -381,6 +394,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
             }
             await EnsureViewportAsync(CancellationToken.None, showErrors: !PubCatalog.HasAny);
             _ = ShowFriendsAsync();
+            _ = ShowZabavyAsync();
         }
         catch (Exception ex)
         {
@@ -736,6 +750,16 @@ public partial class Hospody : ContentPage, IQueryAttributable
             MainThread.BeginInvokeOnMainThread(async () => await ShowFriendCardAsync(group));
             return;
         }
+        if (e.MapInfo?.Feature?["zabava"] is string zabKey)
+        {
+            MainThread.BeginInvokeOnMainThread(async () =>
+            {
+                if (await Zabavy.FindAsync(zabKey) is { } zab)
+                    await ZabavaDetail.ShowAsync(this, zab, Zabavy.Filter(new() { zab }, 400, 0, new()).FirstOrDefault().Km, fromMap: true);
+                await ShowZabavyAsync();   // uložení / odebrání se hned projeví
+            });
+            return;
+        }
         if (e.MapInfo?.Feature?["trh"] is string trhId && Trhy.All.FirstOrDefault(z => z.Id == trhId) is { } trh)
         {
             MainThread.BeginInvokeOnMainThread(async () => await ShowTrhAsync(trh));
@@ -863,6 +887,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
         Chip(ShowAll, !onlyFavorites);
         FTrhy.IsVisible = Events.Active;
         Chip(FTrhy, showTrhy);
+        Chip(FZabavy, showAllZabavy);
         Chip(ShowFav, onlyFavorites);
         Chip(FPub, kinds.Contains("pub"));
         Chip(FBar, kinds.Contains("bar"));
@@ -901,6 +926,77 @@ public partial class Hospody : ContentPage, IQueryAttributable
     }
 
     private void OnFilterDoneClicked(object sender, EventArgs e) => FilterCard.IsVisible = false;
+
+    // ---------------- zábavy kapel na mapě (Services/Zabavy.cs) ----------------
+    // Uložené akce jsou na mapě vždy (fialová tečka, dokud neproběhnou), „Zábavy“ ve filtru = všechny do 60 dní.
+
+    private MemoryLayer? zabavyLayer;
+    private bool showAllZabavy = Preferences.Get("map_zabavy", false);
+    private string? focusZabava;
+
+    private void OnFilterZabavyClicked(object sender, EventArgs e)
+    {
+        showAllZabavy = !showAllZabavy;
+        Preferences.Set("map_zabavy", showAllZabavy);
+        UpdateFilterChips();
+        _ = ShowZabavyAsync();
+    }
+
+    private async Task ShowZabavyAsync()
+    {
+        if (zabavyLayer == null) return;
+        try
+        {
+            var list = await Zabavy.SavedUpcomingAsync();
+            if (showAllZabavy)
+                list = list.Concat(Zabavy.Filter(await Zabavy.GetAsync(), 60, 0, new()).Select(x => x.Z))
+                    .Where(z => z.Lat != null && z.Lon != null).GroupBy(z => z.Key).Select(g => g.First()).ToList();
+            if (focusZabava != null && await Zabavy.FindAsync(focusZabava) is { } fz && list.All(z => z.Key != fz.Key)) list.Add(fz);
+            var saved = Zabavy.Saved;
+            var features = new List<IFeature>();
+            foreach (var z in list)
+            {
+                if (z.Lat is not double la || z.Lon is not double lo) continue;
+                var (x, y) = SphericalMercator.FromLonLat(lo, la);
+                var f = new PointFeature(x, y);
+                var on = saved.Contains(z.Key);
+                f.Styles.Add(new SymbolStyle
+                {
+                    SymbolType = SymbolType.Ellipse, SymbolScale = on ? 0.62 : 0.45,
+                    Fill = new MBrush(new MColor(123, 63, 160, on ? 255 : 190)), Outline = new Pen(new MColor(245, 245, 220), 2)
+                });
+                f.Styles.Add(new LabelStyle
+                {
+                    Text = $"{z.Where} {z.Day:d. M.}", Offset = new Offset(0, -18), MaxVisible = 40,
+                    Font = new MFont { Size = 11 }, ForeColor = new MColor(60, 30, 90), BackColor = new MBrush(new MColor(245, 245, 220, 210)),
+                    Halo = new Pen(new MColor(245, 245, 220), 1)
+                });
+                f["zabava"] = z.Key;
+                features.Add(f);
+            }
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                zabavyLayer.Features = features;
+                zabavyLayer.DataHasChanged();
+            });
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Zábavy na mapě: {ex.Message}"); }
+    }
+
+    private async Task ApplyZabavaFocusAsync()
+    {
+        if (focusZabava is not string key || mapControl == null) return;
+        var z = await Zabavy.FindAsync(key);
+        await ShowZabavyAsync();
+        focusZabava = null;
+        if (z?.Lat is not double la || z.Lon is not double lo) return;
+        HideCard();
+        FilterCard.IsVisible = false;
+        var (x, y) = SphericalMercator.FromLonLat(lo, la);
+        mapControl.Map.Navigator.CenterOnAndZoomTo(new MPoint(x, y), ResolutionStreet * 4);
+        await ZabavaDetail.ShowAsync(this, z, Zabavy.Filter(new() { z }, 400, 0, new()).FirstOrDefault().Km, fromMap: true);
+        await ShowZabavyAsync();
+    }
 
     // ---------------- event: vánoční trhy na mapě ----------------
 

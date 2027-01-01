@@ -15,21 +15,42 @@
         <GraphicsView x:Name="BackFxView" Grid.RowSpan="3" InputTransparent="True" IsVisible="False" />
 
         <!-- Horní lišta: Hospody | Hry | Přátelé -->
-        <Grid x:Name="TopBar" Grid.Row="0" ColumnDefinitions="Auto, *, Auto" ColumnSpacing="6" Margin="{DynamicResource TopBarMargin}">
-            <controls:PencilButton Grid.Column="0"
-                                   Variant="Outline"
-                                   Text="Hospody"
-                                   Clicked="OnPubsClicked" />
-            <controls:PencilButton Grid.Column="1"
-                                   Variant="Outline"
-                                   Text="Hry"
-                                   HorizontalOptions="Center"
-                                   Clicked="OnGamesClicked" />
+        <!-- Horní lišta: Hospody | Hry | Akce | Přátelé (4 stejně široká tlačítka, menší písmo, ať se vejdou) -->
+        <Grid x:Name="TopBar" Grid.Row="0" ColumnDefinitions="*, *, *, *" ColumnSpacing="5" Margin="{DynamicResource TopBarMargin}">
+            <controls:PencilButton Grid.Column="0" Variant="Outline" Text="Hospody" FontSize="{DynamicResource FontButtonSmall}"
+                                   HorizontalOptions="Fill" Clicked="OnPubsClicked" />
+            <controls:PencilButton Grid.Column="1" Variant="Outline" Text="Hry" FontSize="{DynamicResource FontButtonSmall}"
+                                   HorizontalOptions="Fill" Clicked="OnGamesClicked" />
+            <!-- Akce: zábavy, Suchý únor, pozvánky, akce u kámošů (Pages/AkceHub) + odznak čekajících pozvánek -->
+            <Grid Grid.Column="2" VerticalOptions="Center">
+                <controls:PencilButton Variant="Outline" Text="Akce" FontSize="{DynamicResource FontButtonSmall}"
+                                       HorizontalOptions="Fill" Clicked="OnAkceHubClicked" />
+                <Border x:Name="AkceBadgeView"
+                        IsVisible="False"
+                        InputTransparent="True"
+                        BackgroundColor="#C0392B"
+                        Stroke="#F4E7C5"
+                        StrokeThickness="2"
+                        StrokeShape="RoundRectangle 11"
+                        MinimumWidthRequest="22"
+                        HeightRequest="22"
+                        Padding="5,0"
+                        HorizontalOptions="End"
+                        VerticalOptions="Start"
+                        TranslationX="6"
+                        TranslationY="-8">
+                    <Label x:Name="AkceBadgeLabel"
+                           TextColor="White"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="12"
+                           HorizontalTextAlignment="Center"
+                           VerticalTextAlignment="Center" />
+                </Border>
+            </Grid>
             <!-- Přátelé + odznak s počtem čekajících žádostí -->
-            <Grid Grid.Column="2" HorizontalOptions="End" VerticalOptions="Center">
-                <controls:PencilButton Variant="Outline"
-                                       Text="Přátelé"
-                                       Clicked="OnFriendsClicked" />
+            <Grid Grid.Column="3" VerticalOptions="Center">
+                <controls:PencilButton Variant="Outline" Text="Přátelé" FontSize="{DynamicResource FontButtonSmall}"
+                                       HorizontalOptions="Fill" Clicked="OnFriendsClicked" />
                 <Border x:Name="FriendBadgeView"
                         IsVisible="False"
                         InputTransparent="True"
@@ -42,7 +63,7 @@
                         Padding="5,0"
                         HorizontalOptions="End"
                         VerticalOptions="Start"
-                        TranslationX="8"
+                        TranslationX="6"
                         TranslationY="-8">
                     <Label x:Name="FriendBadgeLabel"
                            TextColor="White"

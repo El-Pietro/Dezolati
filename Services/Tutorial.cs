@@ -15,7 +15,7 @@
             ["3.16"] = new[]
             {
                 new TutorialStep("Suchý únor 🏜️",
-                    "V Kámoších se do konce ledna přihlásíš do Suchého února. Kdo si v únoru cokoli zapíše, vypadne – a kámoši dostanou oznámení. Ťukni na nadpis a uvidíš, jak drží celá appka.",
+                    "Nahoře na lístku je nové tlačítko Akce – tam se do konce ledna přihlásíš do Suchého února. Kdo si v únoru cokoli zapíše, vypadne – a kámoši dostanou oznámení. Ťukni na nadpis a uvidíš, jak drží celá appka.",
                     "suchy"),
                 new TutorialStep("Tvůj rok 2026",
                     "Co všechno jsi vypil(a), hospoda a parťák roku, nejdelší série. V lednu ho najdeš ve svých statistikách a můžeš ho poslat dál.",
@@ -26,8 +26,11 @@
                 new TutorialStep("Celkové statistiky 🌍",
                     "Ve svých statistikách ťukni na „Celkové statistiky“: síň slávy celé appky (týden, měsíc, celkem), alkoholik dne, kdy se nejvíc pije a nejoblíbenější hospody. Přepneš i na „Jen kámoši“. Kdo nechce být v žebříčku jménem, vypne to v Nastavení.",
                     "best"),
+                new TutorialStep("🎸 Zábavy v okolí",
+                    "V Akcích uvidíš, kde v okolí hrají kapely – plesy, zábavy, hody. Ve Všech zábavách si je vyfiltruješ (víkend, vzdálenost, kapely), ťukem otevřeš detail, mapu a uložíš si akci na mapu. V pátek a v sobotu ti appka jednou připomene, co je o víkendu.",
+                    "zabavy"),
                 new TutorialStep("A ještě…",
-                    "Připíjení teď zní jako otevřené pivo. Nejčastější hospody se řadí podle návštěv, ne podle vypitého. A na webu chodí připomínka „Už 30 minut nic?“ – zapneš ji v Nastavení. V Kámoších najdeš 🎸 zábavy v okolí z webů kapel.",
+                    "Připíjení teď zní jako otevřené pivo. Nejčastější hospody se řadí podle návštěv, ne podle vypitého. A na webu chodí připomínka „Už 30 minut nic?“ – zapneš ji v Nastavení. Hospoda, kterou jsi přidal(a) a pak se objevila v mapě, se s ní sama spojí.",
                     "misc16"),
             },
             ["3.15"] = new[]

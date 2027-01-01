@@ -101,6 +101,10 @@
                 </div>
                 <div class="grid2">
                     <Chip Text="I zavřené" Selected="@showClosed" OnClick="ToggleClosed" />
+                    <Chip Text="Zábavy" Selected="@showAllZabavy" OnClick="ToggleZabavy" />
+                </div>
+                <div class="grid2">
+                    <span></span>
                     <PencilButton Text="Hotovo" Small="true" OnClick="() => filterOpen = false" />
                 </div>
             </div>
@@ -145,6 +149,7 @@
     private enum Mode { Normal, Add, Home, Pick }
 
     [SupplyParameterFromQuery(Name = "mode")] public string? QueryMode { get; set; }
+    [SupplyParameterFromQuery(Name = "zabava")] public string? FocusZabava { get; set; }
     // ze statistik kámoše: hospoda posledního zápisu (a on sám)
     [SupplyParameterFromQuery(Name = "lat")] public double? FocusLat { get; set; }
     [SupplyParameterFromQuery(Name = "lon")] public double? FocusLon { get; set; }
@@ -211,6 +216,8 @@
         await ShowHomeAsync();
         await ShowTrhyAsync();
         mapReady = true;
+        await ShowZabavyAsync();
+        if (!string.IsNullOrEmpty(FocusZabava)) await FocusZabavaAsync(FocusZabava);
 
         PubCatalog.Changed += OnCatalogChanged;
         Favorites.Changed += OnCatalogChanged;
@@ -335,6 +342,55 @@
         var pub = PubService.Find(id) ?? (Favorites.All.TryGetValue(id, out var fav) ? Favorites.ToPub(id, fav) : null);
         if (pub == null) return;
         ShowCard(pub, null);
+        StateHasChanged();
+    }
+
+    // ---------------- zábavy kapel na mapě (Services/Zabavy.cs) ----------------
+
+    private bool showAllZabavy = Preferences.Get("map_zabavy", false);
+    private string? focusZabava;
+
+    private async Task ToggleZabavy()
+    {
+        showAllZabavy = !showAllZabavy;
+        Preferences.Set("map_zabavy", showAllZabavy);
+        await ShowZabavyAsync();
+    }
+
+    private async Task ShowZabavyAsync()
+    {
+        if (!mapReady) return;
+        var list = await Zabavy.SavedUpcomingAsync();
+        if (showAllZabavy)
+            list = list.Concat(Zabavy.Filter(await Zabavy.GetAsync(), 60, 0, new()).Select(x => x.Z))
+                .Where(z => z.Lat != null && z.Lon != null).GroupBy(z => z.Key).Select(g => g.First()).ToList();
+        if (focusZabava != null && await Zabavy.FindAsync(focusZabava) is { } fz && list.All(z => z.Key != fz.Key)) list.Add(fz);
+        var saved = Zabavy.Saved;
+        var marks = list.Where(z => z.Lat != null && z.Lon != null).Select(z => new
+        {
+            key = z.Key, lat = z.Lat, lon = z.Lon, label = $"{z.Where} {z.Day:d. M.}", saved = saved.Contains(z.Key)
+        });
+        await JS.InvokeVoidAsync("dzMap.setZabavy", System.Text.Json.JsonSerializer.Serialize(marks));
+    }
+
+    private async Task FocusZabavaAsync(string key)
+    {
+        focusZabava = key;
+        await ShowZabavyAsync();
+        if (await Zabavy.FindAsync(key) is { Lat: double la, Lon: double lo } z)
+        {
+            await JS.InvokeVoidAsync("dzMap.flyTo", la, lo, 14);
+            await OnZabavaClick(key);
+        }
+        focusZabava = null;
+    }
+
+    [JSInvokable]
+    public async Task OnZabavaClick(string key)
+    {
+        if (await Zabavy.FindAsync(key) is not { } z) return;
+        await WebZabavaDetail.ShowAsync(z, Zabavy.Filter(new() { z }, 400, 0, new()).FirstOrDefault().Km, Nav, fromMap: true);
+        await ShowZabavyAsync();
         StateHasChanged();
     }
 

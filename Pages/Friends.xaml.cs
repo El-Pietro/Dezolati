@@ -17,18 +17,7 @@ public partial class Friends : ContentPage
     {
         base.OnAppearing();
         Cheers.Received += OnCheerReceived;
-        AkceText(AkceService.Mine);
-        _ = AkceService.LoadMineAsync().ContinueWith(t => { if (t.IsCompletedSuccessfully) MainThread.BeginInvokeOnMainThread(() => AkceText(t.Result)); });
         await LoadFriendsAndRequests();
-    }
-
-    /// <summary>„Akce u kámošů (1 čeká)“ – pozvánka bez odpovědi.</summary>
-    private void AkceText(List<AkceInfo> mine)
-    {
-        var waiting = mine.Count(a => !a.Over && a.MyStatus is null or "wait");
-        var running = mine.Any(a => a.Going && a.Running);
-        AkceButton.Text = running ? "Akce právě běží 🎉" : waiting > 0 ? $"Akce u kámošů ({waiting} čeká) 🎉" : "Akce u kámošů (beta) 🎉";
-        AkceButton.Variant = running || waiting > 0 ? PencilVariant.Primary : PencilVariant.Secondary;
     }
 
     protected override void OnDisappearing()
@@ -120,7 +109,6 @@ public partial class Friends : ContentPage
             pendingUids = requests.Select(r => r.UserId).Concat(outgoing.Select(o => o.UserId)).ToHashSet();
             friends = list;
             FriendBadge.Set(requests.Count);   // odznak na lístku bez dalšího čtení
-            _ = RefreshInvitesAsync();
             FriendsNow.RememberFriends(friends);
             RenderFriends(new());               // hned seznam, kdo pije se doplní
             // můj řádek v adresáři (přezdívka + kámoši) – zapíše se jen, když se něco změnilo
@@ -128,8 +116,6 @@ public partial class Friends : ContentPage
             if (SuggestStack.IsVisible) _ = LoadSuggestionsAsync();
             _ = LoadNowAsync();
             _ = LoadBestAsync();
-            _ = LoadSuchyAsync();
-            _ = LoadZabavyAsync();
         }
         catch (Exception ex)
         {
@@ -160,112 +146,6 @@ public partial class Friends : ContentPage
             t.Spans.Add(InkSpan($" {together[top[i].UserId].Count}{(i < top.Count - 1 ? " · " : "")}", "FontSmall", "InkSoft"));
         }
         BestLabel.FormattedText = t;
-    }
-
-    // ---------------- zábavy kapel v okolí ----------------
-
-    private async Task LoadZabavyAsync()
-    {
-        List<(Zabava Z, double? Km)> near;
-        try { near = Zabavy.Near(await Zabavy.GetAsync(), 14, 35); }
-        catch { return; }
-        ZabavyBox.Clear();
-        ZabavyBox.IsVisible = near.Count > 0;
-        if (near.Count == 0) return;
-        var head = new Label { Text = "🎸 Zábavy v okolí ", Style = AppStyle("Small"), TextDecorations = TextDecorations.Underline };
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) =>
-        {
-            var all = Zabavy.Near(await Zabavy.GetAsync(), 60, 60);
-            await Listek.AlertAsync(this, "🎸 Zábavy v okolí",
-                (all.Count == 0 ? "Nic." : string.Join("\n", all.Select(x => Zabavy.Line(x.Z, x.Km)))) +
-                "\n\n(termíny z webů kapel – Arcus, Prorock, Akcent, Sprint, Emergency, Tandem; * = přečteno z obrázku, může být nepřesné)", "Jdu tam");
-        };
-        head.GestureRecognizers.Add(tap);
-        ZabavyBox.Add(head);
-        foreach (var (z, km) in near.Take(4))
-            ZabavyBox.Add(new Label { Text = Zabavy.Line(z, km), Style = AppStyle("Small") });
-        if (near.Count > 4)
-            ZabavyBox.Add(new Label { Text = $"a další {near.Count - 4} (ťukni na nadpis)", Style = AppStyle("Small"), TextColor = AppColor("InkSoft") });
-    }
-
-    // ---------------- Suchý únor ----------------
-
-    private List<SuchyEntry> suchy = new();
-
-    private async Task LoadSuchyAsync()
-    {
-        if (SuchyUnor.ActiveYear is not int year) { SuchyBox.IsVisible = false; return; }
-        try { suchy = await SuchyUnor.GetAsync(year); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Suchý únor: {ex.Message}"); return; }
-        RenderSuchy(year);
-    }
-
-    private void RenderSuchy(int year)
-    {
-        SuchyBox.Clear();
-        SuchyBox.IsVisible = true;
-        var me = AuthSession.Uid;
-        var mine = friends.Select(f => f.UserId).Append(me).ToHashSet();
-        var names = friends.ToDictionary(f => f.UserId, f => f.Display);
-        var joined = suchy.Any(e => e.Uid == me);
-
-        var head = new Label { Text = $"🏜️ Suchý únor {year} ", Style = AppStyle("Small"), TextDecorations = suchy.Count > 0 ? TextDecorations.Underline : TextDecorations.None };
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (_, _) => await ShowSuchyAllAsync(year);
-        head.GestureRecognizers.Add(tap);
-        SuchyBox.Add(head);
-
-        if (!SuchyUnor.Started(year))
-            SuchyBox.Add(new Label { Text = "Od 1. 2. kdo si cokoli zapíše, vypadne – a kámoši se to dozví.", Style = AppStyle("Small"), TextColor = AppColor("InkSoft") });
-
-        foreach (var e in SuchyUnor.Ranked(suchy.Where(x => mine.Contains(x.Uid)), year).Take(6))
-        {
-            var name = e.Uid == me ? "Ty" : names.GetValueOrDefault(e.Uid, e.Nick);
-            SuchyBox.Add(new Label { Text = $"{name} – {SuchyUnor.Status(e, year)}", Style = AppStyle("Small") });
-        }
-        var others = suchy.Count(x => !mine.Contains(x.Uid));
-        if (others > 0)
-            SuchyBox.Add(new Label { Text = $"+ {Cz.Plural(others, "další člověk", "další lidi", "dalších lidí")} v appce", Style = AppStyle("Small"), TextColor = AppColor("InkSoft") });
-
-        if (!joined && SuchyUnor.JoinOpen(year))
-        {
-            var b = new PencilButton { Text = "Jdu do toho 🏜️", Variant = PencilVariant.Secondary };
-            b.SetDynamicResource(PencilButton.FontSizeProperty, "FontButtonSmall");
-            b.SetDynamicResource(HeightRequestProperty, "ButtonHeightSmall");
-            b.Clicked += async (_, _) => await JoinSuchyAsync(year);
-            SuchyBox.Add(b);
-        }
-    }
-
-    private async Task JoinSuchyAsync(int year)
-    {
-        if (await Listek.ShowAsync(this, $"Suchý únor {year}",
-                "Celý únor ani kapka. První zápis v únoru = vypadneš a kámošům přijde oznámení. Odhlásit se nejde.",
-                ("Jdu do toho", PencilVariant.Primary), ("Radši ne", PencilVariant.Secondary)) != "Jdu do toho") return;
-        try
-        {
-            await SuchyUnor.JoinAsync(year);
-            suchy = await SuchyUnor.GetAsync(year, force: true);
-            RenderSuchy(year);
-        }
-        catch (Exception ex)
-        {
-            await Listek.AlertAsync(this, "Suchý únor", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message);
-        }
-    }
-
-    private async Task ShowSuchyAllAsync(int year)
-    {
-        if (suchy.Count == 0) return;
-        var me = AuthSession.Uid;
-        var names = friends.ToDictionary(f => f.UserId, f => f.Display);
-        var ranked = SuchyUnor.Ranked(suchy, year);
-        var holding = ranked.Count(e => e.OutDay == null);
-        var text = string.Join("\n", ranked.Select((e, i) =>
-            $"{i + 1}. {(e.Uid == me ? "Ty" : names.GetValueOrDefault(e.Uid, e.Nick))} – {SuchyUnor.Status(e, year)}"));
-        await Listek.AlertAsync(this, $"Suchý únor {year}",
-            $"Drží {holding} z {suchy.Count}.\n\n{text}", "Na zdraví! (vodou)");
     }
 
     private async void OnBestTapped(object? sender, TappedEventArgs e)
@@ -444,28 +324,6 @@ public partial class Friends : ContentPage
 
         FriendsStack.Add(row);
     }
-
-    private async Task RefreshInvitesAsync()
-    {
-        try
-        {
-            await Pozvani.MineAsync();
-            FriendBadge.SetInvites(Pozvani.WaitingCount);
-            var n = Pozvani.WaitingCount;
-            InvitesButton.Text = n > 0 ? $"Pozvánky ({n} čeká)" : "Pozvánky do hospody";
-            InvitesButton.Variant = n > 0 ? PencilVariant.Primary : PencilVariant.Secondary;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Pozvánky: {ex.Message}");
-        }
-    }
-
-    private async void OnInvitesClicked(object? sender, EventArgs e) =>
-        await Shell.Current.GoToAsync("//Pozvanky");
-
-    private async void OnAkceClicked(object? sender, EventArgs e) =>
-        await Shell.Current.GoToAsync("//Akce");
 
     private List<DrinkingFriend> uncheered = new();
 

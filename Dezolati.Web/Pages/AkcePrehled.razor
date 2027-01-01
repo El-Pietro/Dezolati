@@ -1,0 +1,108 @@
+@namespace Dezolati.Web.Pages
+@page "/akce-prehled"
+@inject NavigationManager Nav
+
+@* Akce (Pages/AkceHub v appce): zábavy kapel, Suchý únor, pozvánky do hospody, akce u kámošů. *@
+<BackBar To="" />
+
+<div class="listek">
+    <div class="stack">
+        <div class="title">Akce</div>
+
+        <div class="heading">🎸 Zábavy v okolí</div>
+        @if (zabavy.Count == 0)
+        {
+            <div class="small soft">V okolí teď nic. Ťukni na Všechny zábavy a rozšiř filtr.</div>
+        }
+        @foreach (var (z, km) in zabavy.Take(3))
+        {
+            var zz = z; var kk = km;
+            <div style="cursor:pointer;margin:2px 0" @onclick="() => WebZabavaDetail.ShowAsync(zz, kk, Nav)">
+                <div class="small soft">@Zabavy.DayHeader(z.Day)@(z.Time != null ? " · " + z.Time : "")</div>
+                <div><span style="font-family:CaveatBold, Caveat, cursive">@z.Where</span> – @z.What <span class="small soft">&nbsp;@z.Band@(km is double d ? $" · {d:0} km" : "")@(z.Ocr ? " *" : "")</span></div>
+            </div>
+        }
+        <PencilButton Text="Všechny zábavy" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => Nav.NavigateTo("zabavy"))" />
+
+        @if (SuchyUnor.ActiveYear is int sy)
+        {
+            <div class="heading mt12" style="cursor:pointer;text-decoration:@(suchy.Count > 0 ? "underline" : "none")" @onclick="@(() => ShowSuchyAll(sy))">🏜️ Suchý únor @sy</div>
+            @if (!SuchyUnor.Started(sy))
+            {
+                <div class="small soft">Od 1. 2. kdo si cokoli zapíše, vypadne – a kámoši se to dozví.</div>
+            }
+            @foreach (var e in SuchyUnor.Ranked(suchy.Where(x => circle.Contains(x.Uid)), sy).Take(6))
+            {
+                <div class="small">@Nick(e.Uid, e.Nick) – @SuchyUnor.Status(e, sy)</div>
+            }
+            @if (suchy.Count(x => !circle.Contains(x.Uid)) is int others && others > 0)
+            {
+                <div class="small soft">+ @Cz.Plural(others, "další člověk", "další lidi", "dalších lidí") v appce</div>
+            }
+            @if (!suchy.Any(x => x.Uid == AuthSession.Uid) && SuchyUnor.JoinOpen(sy))
+            {
+                <PencilButton Text="Jdu do toho 🏜️" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => JoinSuchy(sy))" />
+            }
+        }
+
+        <div class="heading mt12">🍻 S kámoši</div>
+        <PencilButton Text="@(Pozvani.WaitingCount > 0 ? $"Pozvánky ({Pozvani.WaitingCount} čeká)" : "Pozvánky do hospody")"
+                      Variant="@(Pozvani.WaitingCount > 0 ? PencilVariant.Primary : PencilVariant.Secondary)" Small="true"
+                      OnClick="@(() => Nav.NavigateTo("pozvanky"))" />
+        @{ var akceWaiting = AkceService.Mine.Count(a => !a.Over && a.MyStatus is null or "wait"); var akceRunning = AkceService.Mine.Any(a => a.Going && a.Running); }
+        <PencilButton Text="@(akceRunning ? "Akce právě běží 🎉" : akceWaiting > 0 ? $"Akce u kámošů ({akceWaiting} čeká) 🎉" : "Akce u kámošů (beta) 🎉")"
+                      Variant="@(akceRunning || akceWaiting > 0 ? PencilVariant.Primary : PencilVariant.Secondary)" Small="true"
+                      OnClick="@(() => Nav.NavigateTo("akce"))" />
+    </div>
+</div>
+
+@code {
+    private List<(Zabava Z, double? Km)> zabavy = new();
+    private List<SuchyEntry> suchy = new();
+    private HashSet<string> circle = new();
+    private Dictionary<string, string> nicks = new();
+
+    private string Nick(string uid, string fallback) => uid == AuthSession.Uid ? "Ty" : nicks.GetValueOrDefault(uid, fallback);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthSession.Uid == null) { Nav.NavigateTo("prihlaseni", replace: true); return; }
+        _ = AkceService.LoadMineAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
+        _ = InvokeAsync(async () => { try { await Pozvani.MineAsync(); FriendBadge.SetInvites(Pozvani.WaitingCount); StateHasChanged(); } catch { } });
+        try { zabavy = Zabavy.Near(await Zabavy.GetAsync(), 14, 35); } catch { }
+        if (SuchyUnor.ActiveYear is int sy)
+        {
+            try
+            {
+                suchy = await SuchyUnor.GetAsync(sy);
+                circle = await GlobalStats.MyCircleAsync();
+                nicks = await GlobalStats.NicksAsync();
+            }
+            catch { }
+        }
+    }
+
+    private async Task JoinSuchy(int year)
+    {
+        if (await Note.ShowAsync($"Suchý únor {year}",
+                "Celý únor ani kapka. První zápis v únoru = vypadneš a kámošům přijde oznámení. Odhlásit se nejde.",
+                ("Jdu do toho", PencilVariant.Primary), ("Radši ne", PencilVariant.Secondary)) != "Jdu do toho") return;
+        try
+        {
+            await SuchyUnor.JoinAsync(year);
+            suchy = await SuchyUnor.GetAsync(year, force: true);
+        }
+        catch (Exception ex)
+        {
+            await Note.AlertAsync("Suchý únor", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message);
+        }
+    }
+
+    private async Task ShowSuchyAll(int year)
+    {
+        if (suchy.Count == 0) return;
+        var ranked = SuchyUnor.Ranked(suchy, year);
+        var text = string.Join("\n", ranked.Select((e, i) => $"{i + 1}. {Nick(e.Uid, e.Nick)} – {SuchyUnor.Status(e, year)}"));
+        await Note.AlertAsync($"Suchý únor {year}", $"Drží {ranked.Count(e => e.OutDay == null)} z {suchy.Count}.\n\n{text}", "Na zdraví! (vodou)");
+    }
+}

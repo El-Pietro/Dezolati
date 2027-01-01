@@ -1,0 +1,79 @@
+@namespace Dezolati.Web.Pages
+@page "/zabavy"
+@inject NavigationManager Nav
+
+@* Všechny zábavy kapel (Pages/ZabavyPage v appce): filtry + tabulka po dnech, ťuk = detail. *@
+<BackBar To="akce-prehled" />
+
+<div class="listek">
+    <div class="stack">
+        <div class="title">🎸 Zábavy</div>
+        <div class="grid3">
+            @foreach (var (d, t) in new[] { (0, "Víkend"), (14, "14 dní"), (365, "Vše") })
+            {
+                var dd = d;
+                <Chip Text="@t" Selected="@(days == dd)" OnClick="@(() => SetDays(dd))" />
+            }
+        </div>
+        <div class="grid4">
+            @foreach (var (k, t) in new[] { (15.0, "15 km"), (30.0, "30 km"), (60.0, "60 km"), (0.0, "Vše") })
+            {
+                var kk = k;
+                <Chip Text="@t" Selected="@(km == kk)" OnClick="@(() => SetKm(kk))" />
+            }
+        </div>
+        <div class="zab-chips">
+            @foreach (var band in Zabavy.Bands(all))
+            {
+                var b = band;
+                <Chip Text="@b" Selected="@(!hidden.Contains(b))" OnClick="@(() => ToggleBand(b))" />
+            }
+        </div>
+
+        @{ var list = Zabavy.Filter(all, days, km, hidden); }
+        @if (list.Count == 0)
+        {
+            <div class="small soft center" style="margin:12px 0">@(all.Count == 0 ? "Seznam se ještě nestáhl – zkus to za chvíli." : "Nic. Zkus širší filtr.")</div>
+        }
+        @foreach (var day in list.GroupBy(x => x.Z.Day))
+        {
+            <div class="heading zab-day">@Zabavy.DayHeader(day.Key)</div>
+            @foreach (var (z, dist) in day)
+            {
+                var zz = z; var dd = dist;
+                <div class="zab-row" @onclick="() => Open(zz, dd)">
+                    <span class="small">@(z.Time ?? "–")</span>
+                    <span>
+                        <span class="w">@z.Where</span> – @z.What
+                        <div class="small soft">@z.Band@(Zabavy.IsSaved(z) ? " · 📍 na mapě" : "")@(z.Ocr ? " · *" : "")</div>
+                    </span>
+                    <span class="small">@(dist is double d ? $"{d:0} km" : "")</span>
+                </div>
+            }
+        }
+        <div class="small soft" style="margin-top:14px">Termíny z webů kapel. * = přečteno z obrázku, může být nepřesné. Ťukni na akci pro detail a mapu.</div>
+    </div>
+</div>
+
+@code {
+    private List<Zabava> all = new();
+    private int days = Preferences.Get("zabavy_dni", 14);
+    private double km = Preferences.Get("zabavy_km", 30.0);
+    private HashSet<string> hidden = Zabavy.HiddenBands;
+
+    protected override async Task OnInitializedAsync() => all = await Zabavy.GetAsync();
+
+    private void SetDays(int d) { days = d; Preferences.Set("zabavy_dni", d); }
+    private void SetKm(double k) { km = k; Preferences.Set("zabavy_km", k); }
+    private void ToggleBand(string b)
+    {
+        if (!hidden.Remove(b)) hidden.Add(b);
+        Zabavy.HiddenBands = hidden;
+    }
+
+    private async Task Open(Zabava z, double? dist)
+    {
+        await WebZabavaDetail.ShowAsync(z, dist, Nav);
+        StateHasChanged();
+    }
+}
