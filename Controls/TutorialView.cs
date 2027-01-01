@@ -24,6 +24,10 @@ public static class TutorialView
             "place" => PlacePreview(),
             "aerial" => Aerial(),
             "misc" => Misc(),
+            "suchy" => Suchy(),
+            "rocenka" => RocenkaPreview(),
+            "widget" => WidgetPreview(),
+            "misc16" => Misc16(),
             _ => ListekPreview()
         };
         // náhled jako výstřižek papíru
@@ -116,6 +120,46 @@ public static class TutorialView
         stack.Add(Small("🌍 Wien · Salzburg · Bayern… hospody i venku", center: true));
         stack.Add(Line("1. Denda  ⠿", "podrž a přetáhni"));
         stack.Add(Line("2. Figo  ⠿", null));
+        return stack;
+    }
+
+    private static View Suchy()
+    {
+        var stack = new VerticalStackLayout { Spacing = 2 };
+        stack.Add(Small("🏜️ Suchý únor 2027"));
+        stack.Add(Line("Ty", "drží 12 dní"));
+        stack.Add(Line("Denda", "drží 12 dní"));
+        stack.Add(Line("Figo", "💀 vypadl 5. 2."));
+        return stack;
+    }
+
+    private static View RocenkaPreview()
+    {
+        var stack = new VerticalStackLayout { Spacing = 2 };
+        stack.Add(Small("Tvůj rok 2026 🍻", center: true));
+        stack.Add(Line("🍺 48 piv", "🍷 6 vín"));
+        stack.Add(Line("Hospoda roku", "U Peťky"));
+        stack.Add(Line("Parťák roku", "Denda"));
+        return stack;
+    }
+
+    private static View WidgetPreview()
+    {
+        var stack = new VerticalStackLayout { Spacing = 6 };
+        stack.Add(Line("Dnes", "5 kousků"));
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitionCollection(new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)), ColumnSpacing = 6 };
+        var emojis = new[] { "🍺", "🍷", "🥃", "🍹" };
+        for (var i = 0; i < emojis.Length; i++) grid.Add(Chip(emojis[i], false), i, 0);
+        stack.Add(grid);
+        return stack;
+    }
+
+    private static View Misc16()
+    {
+        var stack = new VerticalStackLayout { Spacing = 0 };
+        stack.Add(Small("🔊 pšš – kámoš si s tebou připíjí", center: true));
+        stack.Add(Line("🏆 U Peťky", "12 návštěv"));
+        stack.Add(Small("⏰ Už 30 minut nic? (i na webu)", center: true));
         return stack;
     }
 

@@ -46,6 +46,9 @@ jobs:
           # zahraničí (hospody-svet.yml): index + katalogy zemí, kde někdo z appky byl
           gh release download katalog -R "${{ github.repository }}" -p katalog.json -p 'hospody-*.csv.gz' \
             -D Dezolati.Web/wwwroot/data --clobber || echo "Katalogy zahraničí zatím nejsou"
+          # zábavy kapel (zabavy.yml)
+          gh release download katalog -R "${{ github.repository }}" -p zabavy.json \
+            -D Dezolati.Web/wwwroot/data --clobber || echo "Zábavy zatím nejsou"
           ls -l Dezolati.Web/wwwroot/data || true
 
       - name: Sestavit web

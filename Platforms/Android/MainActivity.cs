@@ -12,6 +12,10 @@ namespace Dezolati
         {
             base.OnCreate(savedInstanceState);
 
+            // pozadí celého okna = dřevo (Resources/drawable/drevo.xml, tmavé v drawable-night-nodpi):
+            // při přechodu mezi stránkami prosvítá dřevo místo bílé → nebliká
+            Window?.SetBackgroundDrawableResource(Resource.Drawable.drevo);
+
             // dřevo až pod hodiny a baterku: průhledná stavová lišta, obsah se kreslí pod ni
             // (spodní navigační lišta zůstává, jak je)
             if (Window is { } window)

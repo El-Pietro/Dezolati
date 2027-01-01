@@ -7,7 +7,7 @@ window.dzMap = (function () {
     var filter = { onlyFav: false, showClosed: true, kinds: { pub: 1, bar: 1, restaurant: 1, biergarten: 1 } };
     var pubLayer = null, clusterLayer = null, friendLayer = null, meLayer = null, homeLayer = null, trhyLayer = null;
     var renderer = null;
-    // letecká mapa: v ČR ortofoto ČÚZK (WMS), jinde Esri World Imagery; přes to popisky silnic a míst (Esri)
+    // letecká mapa: všude Esri World Imagery, přes ni průhledné ortofoto ČÚZK (kde končí ČR, prosvitne Esri); navrch popisky (Esri)
     var osmLayer = null, cuzkLayer = null, esriImagery = null, esriRoads = null, esriPlaces = null, aerial = false;
     var CZ = { s: 48.55, w: 12.09, n: 51.06, e: 18.87 };
     var ESRI = 'https://services.arcgisonline.com/ArcGIS/rest/services/';
@@ -18,11 +18,11 @@ window.dzMap = (function () {
     }
     function updateAerial() {
         if (!map) return;
-        var c = map.getCenter();
-        var inCz = c.lat >= CZ.s && c.lat <= CZ.n && c.lng >= CZ.w && c.lng <= CZ.e;
+        var b = map.getBounds();   // ortofoto jen když je na obrazovce aspoň kousek ČR (jinde zbytečné dotazy)
+        var czVisible = b.getSouth() <= CZ.n && b.getNorth() >= CZ.s && b.getWest() <= CZ.e && b.getEast() >= CZ.w;
         show(osmLayer, !aerial);
-        show(cuzkLayer, aerial && inCz);
-        show(esriImagery, aerial && !inCz);
+        show(esriImagery, aerial);
+        show(cuzkLayer, aerial && czVisible);
         show(esriRoads, aerial);
         show(esriPlaces, aerial);
     }
@@ -192,7 +192,7 @@ window.dzMap = (function () {
                 maxZoom: 19, zIndex: 2, attribution: '© Esri, Maxar, Earthstar Geographics'
             });
             cuzkLayer = L.tileLayer.wms('https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer?', {
-                layers: '0', format: 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 19, zIndex: 3,
+                layers: '0', format: 'image/png', transparent: true, version: '1.1.1', maxZoom: 19, zIndex: 3,
                 attribution: '© <a href="https://creativecommons.org/licenses/by/4.0/deed.cs" target="_blank" rel="noopener">ČÚZK, CC BY 4.0</a>'
             });
             esriRoads = L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {

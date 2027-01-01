@@ -170,10 +170,38 @@ namespace Dezolati.Services
         }
     }
 
-    /// <summary>Připomínky „už X minut nic?“ – jen Android (lokální notifikace). Na webu nic.</summary>
+    /// <summary>
+    /// Připomínky „už X minut nic?“ na webu: prohlížeč si oznámení naplánovat neumí → minuty jdou se zápisem
+    /// (Drinks.Remind) a server pošle web push (functions webReminder). Další zápis připomínku posune.
+    /// „Dneska končím“ = do konce tahu se nic neplánuje; ruční zápis to zase zapne.
+    /// </summary>
     public static class Reminders
     {
-        public static int Minutes { get => 0; set { } }
+        private const string KeyEnabled = "rem_enabled";
+        private const string KeyMinutes = "rem_minutes";
+        private const string KeyStopDay = "rem_stop_day";
+
+        public static int Minutes
+        {
+            get => Preferences.Get(KeyEnabled, true) ? Preferences.Get(KeyMinutes, 30) : 0;
+            set
+            {
+                Preferences.Set(KeyEnabled, value > 0);
+                if (value > 0) Preferences.Set(KeyMinutes, value);
+            }
+        }
+
+        /// <summary>Minuty do zápisu pro server; 0 = nic neplánovat (vypnuto, končím, bez oznámení v prohlížeči).</summary>
+        public static int ServerMinutes(DateTime day, bool fromReminder)
+        {
+            if (!fromReminder) Preferences.Remove(KeyStopDay);   // ruční zápis = zjevně nekončíš
+            if (Preferences.Get(KeyStopDay, "") == PubDay.Key(day)) return 0;
+            return PushService.HasToken ? Minutes : 0;
+        }
+
+        /// <summary>Tlačítko „Dneska končím“ v připomínce.</summary>
+        public static void StopToday() => Preferences.Set(KeyStopDay, PubDay.Key(UserSession.CurrentPubDay));
+
         public static Task OnDrinkRecordedAsync(DateTime day, int pivo, int vino, int panaky, bool fromReminder) => Task.CompletedTask;
         public static void OnCorrection(DateTime day, int pivo, int vino, int panaky) { }
         public static void Adjust(DateTime day, int pivo, int vino, int panaky) { }

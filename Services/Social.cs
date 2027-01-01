@@ -15,10 +15,56 @@ namespace Dezolati.Services
     {
         public static event Action? Changed;
 
-        public static IReadOnlyDictionary<string, FavoritePub> All =>
-            UserSession.Profile?.FavoritePubs ?? new Dictionary<string, FavoritePub>();
+        /// <summary>
+        /// Oblíbené – bez smazaných přidaných podniků a s přidanými, které se spojily s OSM, pod id z OSM
+        /// (PubService.AliasOf). Uložené v profilu srovná <see cref="CleanupAsync"/>.
+        /// </summary>
+        public static IReadOnlyDictionary<string, FavoritePub> All
+        {
+            get
+            {
+                var raw = UserSession.Profile?.FavoritePubs;
+                if (raw == null || raw.Count == 0) return raw ?? new Dictionary<string, FavoritePub>();
+                var map = new Dictionary<string, FavoritePub>();
+                foreach (var (id, f) in raw)
+                {
+                    if (PubService.IsGoneCustom(id)) continue;
+                    if (PubService.AliasOf(id) is string osm && PubCatalog.Find(osm) is { } p)
+                        map.TryAdd(osm, new FavoritePub(PubService.NameOf(p), p.Kind, p.Lat, p.Lon));
+                    else map[id] = f;
+                }
+                return map;
+            }
+        }
 
-        public static bool Is(string pubId) => UserSession.Profile?.FavoritePubs.ContainsKey(pubId) == true;
+        public static bool Is(string pubId) => All.ContainsKey(pubId);
+
+        /// <summary>Uložené oblíbené = <see cref="All"/> (smazané pryč, spojené pod id z OSM). 1 zápis, jen když je co měnit.</summary>
+        public static async Task CleanupAsync()
+        {
+            try
+            {
+                if (AuthSession.Uid is not string uid || UserSession.Profile is not { } profile) return;
+                var want = All;
+                var raw = profile.FavoritePubs;
+                var removed = raw.Keys.Where(k => !want.ContainsKey(k)).ToList();
+                var added = want.Where(kv => !raw.ContainsKey(kv.Key)).ToList();
+                if (removed.Count == 0 && added.Count == 0) return;
+                var favs = added.ToDictionary(kv => kv.Key, kv => (object?)new Dictionary<string, object?>
+                {
+                    ["Name"] = kv.Value.Name, ["Kind"] = kv.Value.Kind, ["Lat"] = kv.Value.Lat, ["Lon"] = kv.Value.Lon
+                });
+                var fields = new Dictionary<string, object?>();
+                if (favs.Count > 0) fields["FavoritePubs"] = favs;
+                var mask = removed.Concat(added.Select(kv => kv.Key)).Select(k => $"FavoritePubs.{DrinkQueue.FieldSegment(k)}").ToList();
+                await FirestoreRest.CommitAsync(new[] { FirestoreRest.SetWrite($"Users/{uid}", fields, mask: mask) });
+                foreach (var k in removed) raw.Remove(k);
+                foreach (var (k, v) in added) raw[k] = v;
+                UserSession.SetProfile(profile);
+                Changed?.Invoke();
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Oblíbené úklid: {ex.Message}"); }
+        }
 
         /// <summary>Přepne oblíbenou; vrací nový stav.</summary>
         public static async Task<bool> ToggleAsync(PubInfo pub)
@@ -27,6 +73,7 @@ namespace Dezolati.Services
             await UserSession.EnsureReadyAsync();
             var profile = UserSession.Profile ?? throw new InvalidOperationException("Profil není načtený.");
 
+            await CleanupAsync();   // ať se neruší s přidaným podnikem spojeným s OSM
             var on = !profile.FavoritePubs.ContainsKey(pub.Id);
             var seg = DrinkQueue.FieldSegment(pub.Id);
             var name = PubService.NameOf(pub);
@@ -252,6 +299,7 @@ namespace Dezolati.Services
             var me = AuthSession.Uid ?? throw new InvalidOperationException("Nejsi přihlášený.");
             if (!Emojis.Contains(emoji)) throw new ArgumentException("Neznámá reakce.");
             if (Reacted(sessionId)) return false;
+            Sound.Play(Sound.Pivo);   // pšš – hned po ťuknutí, ne až po odpovědi serveru
             await UserSession.EnsureReadyAsync();
 
             try

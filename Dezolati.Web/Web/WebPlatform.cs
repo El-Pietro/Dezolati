@@ -52,6 +52,8 @@ namespace Dezolati.Web
             var baseUri = await js.InvokeAsync<string>("dz.baseUri");
             Services.PubCatalog.NationalUrl = new Uri(new Uri(baseUri), "data/hospody-cz.csv.gz").ToString();
             Services.PubCatalog.ForeignBaseUrl = new Uri(new Uri(baseUri), "data/").ToString();   // katalogy zemí (web.yml)
+            Services.Zabavy.Url = new Uri(new Uri(baseUri), "data/zabavy.json").ToString();          // zábavy kapel (zabavy.yml)
+            Services.Sound.Player = name => _ = js.InvokeVoidAsync("dz.playSound", name).AsTask();
 
             _bridge = new Bridge();
             await js.InvokeVoidAsync("dz.hook", DotNetObjectReference.Create(_bridge));

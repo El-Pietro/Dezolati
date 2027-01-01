@@ -129,6 +129,17 @@
                                                CommandParameter="0" Clicked="OnShareClicked" />
                     </Grid>
 
+                    <!-- celkové statistiky appky: být v žebříčcích jménem (Users.GlobalHide) -->
+                    <Label Text="Ukazovat mě v celkových žebříčcích:" Style="{StaticResource FieldLabel}" />
+                    <Grid ColumnDefinitions="*, *" ColumnSpacing="6">
+                        <controls:PencilButton x:Name="GlobalYes" Text="Ano" Variant="Secondary"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                               CommandParameter="yes" Clicked="OnGlobalClicked" />
+                        <controls:PencilButton x:Name="GlobalNo" Grid.Column="1" Text="Ne" Variant="Secondary"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                               CommandParameter="no" Clicked="OnGlobalClicked" />
+                    </Grid>
+
                     <!-- domov: poloha jen v telefonu, nastavuje se na mapě -->
 <Grid ColumnDefinitions="*, Auto">
                         <Label Text="Domov:" Style="{StaticResource FieldLabel}" />
@@ -217,6 +228,9 @@
                                            IsVisible="False" Clicked="OnUsageClicked" />
                     <controls:PencilButton x:Name="OsmButton" Text="Návrhy do OSM" Variant="Secondary"
                                            IsVisible="False" Clicked="OnOsmClicked" />
+                    <!-- jednorázově: celkové statistiky appky od 1. 10. 2026 -->
+                    <controls:PencilButton x:Name="GlobalBackfillButton" Text="Přepočítat celkové statistiky" Variant="Secondary"
+                                           IsVisible="False" Clicked="OnGlobalBackfillClicked" />
                     <!-- jednorázově: společné večery ze starých zápisů (Nejlepší přátelé) -->
                     <controls:PencilButton x:Name="TogetherButton" Text="Dopočítat společné večery" Variant="Secondary"
                                            IsVisible="False" Clicked="OnTogetherClicked" />

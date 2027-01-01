@@ -1,0 +1,132 @@
+@namespace Dezolati.Web.Pages
+@page "/celkove"
+
+@* Celkové statistiky appky (Pages/Celkove v appce, Services/GlobalStats.cs): 1 čtení denně. *@
+<BackBar To="statistiky" />
+
+<div class="listek">
+    <div class="stack">
+        <div class="title">Celkové statistiky 🌍</div>
+        @if (loading)
+        {
+            <div class="small soft center">Načítám…</div>
+        }
+        else if (data == null)
+        {
+            <div class="small soft center">Statistiky se počítají každé ráno v 7:00 – zatím nic.</div>
+        }
+        else
+        {
+            var g = data;
+            var only = friendsOnly ? circle : null;
+            <div class="small soft center">Stav k @GlobalStats.Day(g.Updated) · @Cz.Plural(g.People, "piják", "pijáci", "pijáků") v appce</div>
+            <div class="grid2">
+                <Chip Text="Všichni" Selected="@(!friendsOnly)" OnClick="@(() => friendsOnly = false)" />
+                <Chip Text="Jen kámoši" Selected="@friendsOnly" OnClick="@(() => friendsOnly = true)" />
+            </div>
+            <div class="grid3">
+                <Chip Text="Týden" Selected="@(period == GlobalStats.Period.Week)" OnClick="@(() => period = GlobalStats.Period.Week)" />
+                <Chip Text="Měsíc" Selected="@(period == GlobalStats.Period.Month)" OnClick="@(() => period = GlobalStats.Period.Month)" />
+                <Chip Text="Celkem" Selected="@(period == GlobalStats.Period.All)" OnClick="@(() => period = GlobalStats.Period.All)" />
+            </div>
+
+            <div class="heading mt12">🏆 Síň slávy</div>
+            @foreach (var (title, kind, take) in new[] { ("Nejvíc kousků", GlobalStats.Kind.Total, 10), ("🍺 Pivař", GlobalStats.Kind.Pivo, 3),
+                                                        ("🍷 Vinař", GlobalStats.Kind.Vino, 3), ("🥃 Panákovač", GlobalStats.Kind.Panaky, 3) })
+            {
+                var list = GlobalStats.Ranking(g, period, kind, only, take);
+                if (list.Count == 0) continue;
+                <div class="field-label" style="margin-top:6px">@title</div>
+                @for (var i = 0; i < list.Count; i++)
+                {
+                    var r = list[i];
+                    <div class="row-between"><span class="@(r.Uid == AuthSession.Uid ? "heading-inline" : "")">@Together.Medal(i)@Nick(r.Uid)</span><span>@r.Value</span></div>
+                }
+            }
+
+            <div class="heading mt12">🥴 Alkoholik dne</div>
+            var anyAlk = false;
+            @foreach (var day in g.Recent.Keys.OrderByDescending(d => d).Take(7))
+            {
+                var top = g.Recent[day].Where(kv => only == null || only.Contains(kv.Key))
+                    .Select(kv => (Uid: kv.Key, T: kv.Value.Sum())).OrderByDescending(x => x.T).FirstOrDefault();
+                if (top.Uid == null || top.T <= 0) continue;
+                anyAlk = true;
+                <div class="row-between"><span>@GlobalStats.Day(day)</span><span class="@(top.Uid == AuthSession.Uid ? "heading-inline" : "")">@Nick(top.Uid) – @Cz.Plural(top.T, "kousek", "kousky", "kousků")</span></div>
+            }
+            @if (!anyAlk)
+            {
+                <div class="small soft">Zatím nikdo.</div>
+            }
+
+            <div class="heading mt12">⏰ Kdy se pije</div>
+            <div class="small">@GlobalStats.WhenText(g)</div>
+            <SketchChart Values="@Enumerable.Range(0, 24).Select(h => new[] { g.Hours.GetValueOrDefault($"h{(h + 12) % 24:00}") }).ToList()" Seed="5" Height="110" />
+            <div class="row-between small"><span>12</span><span>18</span><span>0</span><span>6</span><span>11</span></div>
+            <SketchChart Values="@Enumerable.Range(0, 7).Select(i => new[] { g.Weekdays[(i + 1) % 7] }).ToList()" Seed="11" Height="90" />
+            <div class="week-labels">
+                @foreach (var d in new[] { "Po", "Út", "St", "Čt", "Pá", "So", "Ne" })
+                {
+                    <span class="small">@d</span>
+                }
+            </div>
+
+            <div class="heading mt12">🔥 Nejdelší série</div>
+            var streaks = g.Users.Values.Where(u => !u.Hide && u.Best > 1 && (only == null || only.Contains(u.Uid))).OrderByDescending(u => u.Best).Take(5).ToList();
+            @if (streaks.Count == 0)
+            {
+                <div class="small soft">Zatím nikdo nepil dva dny v kuse. Podezřelé.</div>
+            }
+            @for (var i = 0; i < streaks.Count; i++)
+            {
+                var s = streaks[i];
+                <div class="row-between"><span class="@(s.Uid == AuthSession.Uid ? "heading-inline" : "")">@(i + 1). @Nick(s.Uid)</span><span>@Cz.Plural(s.Best, "den", "dny", "dní")</span></div>
+            }
+
+            <div class="heading mt12">🍺 Hospody appky</div>
+            var pubs = g.Pubs.Where(p => p.Name != null).OrderByDescending(p => p.Visits).ThenByDescending(p => p.Count).Take(5).ToList();
+            @if (pubs.Count == 0)
+            {
+                <div class="small soft">Zatím se neví – hospody se počítají od verze 3.16.</div>
+            }
+            @for (var i = 0; i < pubs.Count; i++)
+            {
+                var p = pubs[i];
+                <div class="row-between"><span>@(i + 1). @p.Name</span><span>@Cz.Plural(p.Visits, "návštěva", "návštěvy", "návštěv") · @p.Count</span></div>
+            }
+
+            <div class="heading mt12">📊 Celá appka</div>
+            <div class="small">🍺 @Cz.Piva(g.SumP) · 🍷 @Cz.Plural(g.SumV, "víno", "vína", "vín") · 🥃 @Cz.Plural(g.SumS, "panák", "panáky", "panáků")@(g.SumM > 0 ? $" · 🍹 {g.SumM}" : "")</div>
+            @if (g.Record is { } rec)
+            {
+                <div class="small">Rekordní den: @GlobalStats.Day(rec.Day) – @Cz.Plural(rec.Total, "kousek", "kousky", "kousků") dohromady.</div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private GlobalData? data;
+    private Dictionary<string, string> nicks = new();
+    private HashSet<string> circle = new();
+    private bool friendsOnly, loading = true;
+    private GlobalStats.Period period = GlobalStats.Period.Month;
+
+    private string Nick(string uid) => uid == AuthSession.Uid ? "Ty" : nicks.GetValueOrDefault(uid, "?");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await UserSession.EnsureReadyAsync();
+            data = await GlobalStats.GetAsync();
+            nicks = await GlobalStats.NicksAsync();
+            circle = await GlobalStats.MyCircleAsync();
+        }
+        catch (Exception ex)
+        {
+            await Note.AlertAsync("Celkové statistiky", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message);
+        }
+        loading = false;
+    }
+}

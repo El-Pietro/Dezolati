@@ -25,8 +25,11 @@ namespace Dezolati.Services
         }
 
         /// <summary>Ukládá jen jeden (poslední zobrazený) den – víc lístek nepotřebuje.</summary>
-        public static void SaveDaily(string uid, DateTime day, DailyDrinksModel? daily) =>
+        public static void SaveDaily(string uid, DateTime day, DailyDrinksModel? daily)
+        {
             Save(DailyKey(uid), new DailySnapshot(day.Date, daily?.Pivo ?? 0, daily?.Vino ?? 0, daily?.Panaky ?? 0, daily?.Michacky ?? 0));
+            WidgetHook.Changed();
+        }
 
         public static DailyDrinksModel? LoadDaily(string uid, DateTime day)
         {
@@ -61,6 +64,7 @@ namespace Dezolati.Services
             var s = Load<DailySnapshot>(DailyKey(uid));
             if (s == null || s.Day.Date != day.Date) return;
             Save(DailyKey(uid), new DailySnapshot(s.Day, Math.Max(0, s.Pivo + pivo), Math.Max(0, s.Vino + vino), Math.Max(0, s.Panaky + panaky), Math.Max(0, s.Michacky + michacky)));
+            WidgetHook.Changed();
         }
 
         public static void Clear(string uid)

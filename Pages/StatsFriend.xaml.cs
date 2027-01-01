@@ -52,6 +52,9 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
         MonthsToggle.Text = "(ukázat)";
         SpendBox.IsVisible = PlacesBox.IsVisible = PubsBox.IsVisible = false;
         isMe = userId == AuthSession.Uid;
+        RocenkaButton.IsVisible = isMe && Rocenka.OfferedYear != null;
+        GlobalButton.IsVisible = isMe;
+        if (Rocenka.OfferedYear is int ry) RocenkaButton.Text = $"🍻 Tvůj rok {ry}";
         TogetherLabel.IsVisible = false;
         if (!isMe && userId is string tuid) _ = ShowTogetherAsync(tuid);
         RemoveFriendButton.IsVisible = MaskButton.IsVisible = AliasBox.IsVisible = !string.IsNullOrEmpty(userId) && !isMe;
@@ -281,6 +284,13 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
         AddRow(PlacesGrid, "Celkem", Split(stats.TotalPlacePub, stats.TotalPlaceHome, stats.TotalPlaceOther));
     }
 
+    private async void OnGlobalClicked(object? sender, EventArgs e) => await Shell.Current.GoToAsync("//Celkove");
+
+    private async void OnRocenkaClicked(object? sender, EventArgs e)
+    {
+        if (Rocenka.OfferedYear is int year) await RocenkaView.ShowAsync(this, year);
+    }
+
     private void RenderPubs(UserStats stats)
     {
         PubsList.Clear();
@@ -289,8 +299,9 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
         var rank = 1;
         foreach (var p in top)
         {
-            var info = $"{Cz.Plural(p.Count, "kousek", "kousky", "kousků")}";
-            if (p.Visits > 0) info += $" · {Cz.Plural(p.Visits, "návštěva", "návštěvy", "návštěv")}";
+            var info = p.Visits > 0
+                ? $"{Cz.Plural(p.Visits, "návštěva", "návštěvy", "návštěv")} · {Cz.Plural(p.Count, "kousek", "kousky", "kousků")}"
+                : Cz.Plural(p.Count, "kousek", "kousky", "kousků");
             if (p.LastAt is DateTime at) info += $" · naposledy {at.ToLocalTime().ToString("d. M.", Cs)}";
             if (isMe && p.Kc > 0) info += $" · {Kc(p.Kc)}";
 
@@ -842,8 +853,25 @@ public partial class StatsFriend : ContentPage, IQueryAttributable
                 }
             };
             var tap = new TapGestureRecognizer();
-            tap.Tapped += async (_, _) => await Listek.AlertAsync(this, v.Badge.Name,
-                v.Badge.Desc + (v.Got ? $"\n\nZískáno{(v.Sub.Length > 0 ? $": {v.Sub}" : "")} ✔" : v.IsProgress ? $"\n\nZatím {v.Sub}" : ""));
+            tap.Tapped += async (_, _) =>
+            {
+                var text = v.Badge.Desc + (v.Got ? $"\n\nZískáno{(v.Sub.Length > 0 ? $": {v.Sub}" : "")} ✔" : v.IsProgress ? $"\n\nZatím {v.Sub}" : "");
+                // správce: nezískaný odznak jde uznat (zapomenutý zápis…)
+                if (Events.IsAdmin && !v.Got && !v.Badge.Meta && userId is string target)
+                {
+                    if (await Listek.ShowAsync(this, v.Badge.Name, text, ("OK", PencilVariant.Primary), ("Uznat odznak", PencilVariant.Secondary)) != "Uznat odznak") return;
+                    string msg;
+                    using (Listek.ShowBusy(this, "Odznak", "Uznávám…"))
+                    {
+                        try { msg = await Badges.GrantAsync(target, v.Badge.Id); }
+                        catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+                    }
+                    await Listek.AlertAsync(this, "Odznak", msg);
+                    await LoadBadgesAsync(target);
+                    return;
+                }
+                await Listek.AlertAsync(this, v.Badge.Name, text);
+            };
             cell.GestureRecognizers.Add(tap);
             Grid.SetRow(cell, i / 3);
             Grid.SetColumn(cell, i % 3);

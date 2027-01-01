@@ -45,6 +45,9 @@ namespace Dezolati.Services
 
         // ---------------- volá appka ----------------
 
+        /// <summary>Připomínku plánuje server jen pro web – v telefonu ji má lokální notifikace.</summary>
+        public static int ServerMinutes(DateTime day, bool fromReminder) => 0;
+
         /// <summary>Po zápisu: započítat do dnešního přehledu a naplánovat další připomínku.</summary>
         public static async Task OnDrinkRecordedAsync(DateTime day, int pivo, int vino, int panaky, bool fromReminder)
         {

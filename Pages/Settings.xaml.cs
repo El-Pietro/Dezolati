@@ -23,7 +23,7 @@ public partial class Settings : ContentPage
     {
         base.OnAppearing();
         VersionLabel.Text = $"Dezoláti {AppUpdater.CurrentVersionText}";
-        UsageButton.IsVisible = OsmButton.IsVisible = TogetherButton.IsVisible = UsageService.IsAdmin;
+        UsageButton.IsVisible = OsmButton.IsVisible = TogetherButton.IsVisible = GlobalBackfillButton.IsVisible = UsageService.IsAdmin;
         ShowEventSettings();
         LoadLocalSettings();
         await LoadUserData();
@@ -157,6 +157,9 @@ public partial class Settings : ContentPage
         SetChip(ShareWhere, shareLevel == 2);
         SetChip(ShareYes, shareLevel == 1);
         SetChip(ShareNo, shareLevel == 0);
+        var hide = UserSession.Profile?.GlobalHide == true;
+        SetChip(GlobalYes, !hide);
+        SetChip(GlobalNo, hide);
 
         var rem = Reminders.Minutes;
         SetChip(Rem0, rem == 0);
@@ -352,6 +355,29 @@ public partial class Settings : ContentPage
         await Listek.AlertAsync(this, "Bez polohy to nejde",
             "Povol appce polohu (jen při používání), jinak nepoznám, ve které hospodě sedíš.");
         return false;
+    }
+
+    private async void OnGlobalClicked(object sender, EventArgs e)
+    {
+        var hide = ((PencilButton)sender).CommandParameter as string == "no";
+        if (UserSession.Profile is not { } p || AuthSession.Uid is not string uid || p.GlobalHide == hide) return;
+        p.GlobalHide = hide;
+        UpdateChips();
+        try { await new FirestoreService().SetGlobalHide(uid, hide); }
+        catch (Exception ex) { await Listek.AlertAsync(this, "Chyba", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message); }
+    }
+
+    private async void OnGlobalBackfillClicked(object sender, EventArgs e)
+    {
+        if (!await Listek.ConfirmAsync(this, "Celkové statistiky", "Spočítá celkové statistiky znovu od 1. 10. 2026 ze všech denních součtů.", "Přepočítat"))
+            return;
+        string msg;
+        using (Listek.ShowBusy(this, "Celkové statistiky", "Počítám…"))
+        {
+            try { msg = await GlobalStats.BackfillAsync(); }
+            catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+        }
+        await Listek.AlertAsync(this, "Celkové statistiky", msg);
     }
 
     private async void OnTogetherClicked(object sender, EventArgs e)

@@ -25,6 +25,8 @@
         public Dictionary<string, FavoritePub> FavoritePubs { get; set; } = new();
         /// <summary>Tajný režim: kámoši (uid), kterým se ukazuje jen třetina pití a nic „kdo teď pije“.</summary>
         public List<string> MaskFor { get; set; } = new();
+        /// <summary>Nechci být jménem v celkových žebříčcích appky (čísla se do součtů počítají anonymně).</summary>
+        public bool GlobalHide { get; set; }
 
         public string Display => string.IsNullOrWhiteSpace(Nickname) ? "(bez přezdívky)" : Nickname!;
     }

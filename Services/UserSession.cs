@@ -86,7 +86,6 @@ namespace Dezolati.Services
                 await FirestoreRest.PatchAsync($"Users/{uid}", new()
                 {
                     ["UserId"] = uid,
-                    ["Email"] = AuthSession.Email,
                     ["Nickname"] = nick,
                     ["Name"] = nick,
                     ["SchemaVersion"] = Migration.Version
@@ -106,6 +105,13 @@ namespace Dezolati.Services
             LastDrinkDay = PubDay.Parse(doc.Str("LastDrinkDay"));
             ApplyPendingLastDrink(uid);
             SaveCache(uid);
+
+            // e-mail v profilu čte každý přihlášený → pryč (stačí ho mít v přihlášení)
+            if (doc.Has("Email"))
+            {
+                try { await FirestoreRest.DeleteFieldsAsync($"Users/{uid}", "Email"); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Smazání e-mailu z profilu: {ex.Message}"); }
+            }
 
             if (doc.Int("SchemaVersion") < Migration.Version)
             {

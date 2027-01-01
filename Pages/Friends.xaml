@@ -51,6 +51,10 @@
                                 <TapGestureRecognizer Tapped="OnBestTapped" />
                             </Label.GestureRecognizers>
                         </Label>
+                        <!-- Suchý únor (leden – 7. 3.): kdo z kámošů drží, přihlášení (Services/SuchyUnor.cs) -->
+                        <VerticalStackLayout x:Name="SuchyBox" IsVisible="False" Spacing="2" Margin="0,0,0,6" />
+                        <!-- zábavy kapel v okolí (Services/Zabavy.cs, z webů kapel) -->
+                        <VerticalStackLayout x:Name="ZabavyBox" IsVisible="False" Spacing="2" Margin="0,0,0,6" />
                         <!-- pozvánky do hospody (odznak na lístku počítá i ty, co čekají na odpověď) -->
                         <controls:PencilButton x:Name="InvitesButton" Text="Pozvánky do hospody" Variant="Secondary"
                                                FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"

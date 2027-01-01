@@ -204,6 +204,14 @@
     private async Task StartupNotesAsync()
     {
         await ShowWhatsNewAsync();
+        await WebRocenka.AutoShowAsync();   // v lednu jednou: roční souhrn
+        try
+        {
+            // pátek odpoledne / sobota: jednou za víkend, kde hrají kapely v okolí
+            if (await Zabavy.WeekendTextAsync() is string weekend)
+                await Note.AlertAsync("🎸 Tenhle víkend v okolí", weekend, "Beru na vědomí");
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Zábavy víkend: {ex.Message}"); }
         await ShowNewBadgesAsync();
     }
 
@@ -408,6 +416,12 @@
         {
             if (choice == add)
             {
+                if (SuchyUnor.WouldDropOut)
+                {
+                    if (await Note.ShowAsync("Suchý únor 🏜️", SuchyUnor.DropOutQuestion,
+                            ("Zapsat a vypadnout", PencilVariant.Danger), ("Ne, držím", PencilVariant.Primary)) != "Zapsat a vypadnout") return;
+                    SuchyUnor.MarkOut();
+                }
                 await firestoreService.RecordDrink(userId, AuthSession.DisplayName, p, v, s, michacky: m);
                 _ = ShowAdventAsync();
             }
@@ -459,6 +473,34 @@
     }
 
     [SupplyParameterFromQuery(Name = "mistoMapa")] public string? MistoMapa { get; set; }
+
+    /// <summary>Ťuk na připomínku z webu (push-sw.js): pivo / vino / panak = +1, konec = dneska končím, otevrit = nic.</summary>
+    [SupplyParameterFromQuery(Name = "pripominka")] public string? Pripominka { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var a = Pripominka;
+        if (string.IsNullOrEmpty(a) || !AuthSession.IsSignedIn || AuthSession.Uid is not string uid) return;
+        Nav.NavigateTo("", replace: true);   // parametr z adresy pryč (obnovení stránky ho nezopakuje)
+        if (a == "konec")
+        {
+            Reminders.StopToday();
+            await Note.AlertAsync("Dneska končíš", "Dobře, dneska už připomínat nebudu. Další zápis to zase zapne.");
+            return;
+        }
+        int p = a == "pivo" ? 1 : 0, v = a == "vino" ? 1 : 0, s = a == "panak" ? 1 : 0;
+        if (p + v + s == 0) return;
+        try
+        {
+            await firestoreService.RecordDrink(uid, AuthSession.DisplayName, p, v, s, fromReminder: true);
+        }
+        catch (Exception ex)
+        {
+            await Note.AlertAsync("Chyba", "Zápis se nepovedl: " + ex.Message);
+        }
+        await LoadData();
+        StateHasChanged();
+    }
 
     /// <summary>Návrat z mapy s křížkem: hospoda do 40 m od křížku, jinak „jinde“ tam.</summary>
     private async Task FinishPlacePickAsync()

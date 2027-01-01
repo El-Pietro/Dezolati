@@ -1,0 +1,51 @@
+# Zábavy kapel (plesy, zábavy, hody…) z jejich webů → zabavy.json k vydání „katalog“ (appka ho stahuje, web má kopii v data/).
+# Seznam kapel a jak číst jejich web: scripts/kapely.json, čtení: scripts/zabavy.py. Místa → souřadnice přes
+# OpenStreetMap Nominatim (výsledky se pamatují v zabavy-geo.json, ať se neptá pořád dokola).
+# Když se termíny změnily, pustí web.yml (web si zabavy.json vezme k sobě).
+# Ručně: GitHub → Actions → Zábavy kapel → Run workflow.
+name: Zábavy kapel
+
+on:
+  schedule:
+    - cron: '23 4 * * *'   # každý den ráno
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/kapely.json'
+      - 'scripts/zabavy.py'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: zabavy
+  cancel-in-progress: false
+
+jobs:
+  zabavy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Knihovny
+        run: |
+          pip install beautifulsoup4 pillow
+          # Akcent má termíny jako obrázek → OCR (čeština kvůli diakritice v názvech míst)
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ces
+      - name: Přečíst weby kapel
+        run: |
+          gh release download katalog -p zabavy-geo.json --clobber 2>/dev/null || echo '{}' > zabavy-geo.json
+          gh release download katalog -p zabavy.json -O stare.json --clobber 2>/dev/null || echo '{"events": []}' > stare.json
+          python3 scripts/zabavy.py scripts/kapely.json zabavy-geo.json zabavy.json
+      - name: Nahrát
+        run: |
+          gh release upload katalog zabavy.json zabavy-geo.json --clobber
+          # web jen když se termíny změnily (updated se mění vždy → porovnat jen akce)
+          if [ "$(python3 -c 'import json;print(json.dumps(json.load(open("zabavy.json"))["events"]))')" != \
+               "$(python3 -c 'import json;print(json.dumps(json.load(open("stare.json")).get("events", [])))')" ]; then
+            gh workflow run web.yml || echo "Web se obnoví při příštím nasazení"
+          fi

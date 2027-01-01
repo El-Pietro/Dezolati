@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mini widget: jedno pivo +1 a dnešní počet (Platforms/Android/Widgety.cs) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="@drawable/widget_papir"
+    android:padding="4dp">
+    <TextView android:id="@+id/mini_emoji" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="🍺" android:textSize="26sp" />
+    <TextView android:id="@+id/mini_pocet" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="0" android:textSize="15sp" android:textColor="#16237E" android:textStyle="bold" />
+</LinearLayout>

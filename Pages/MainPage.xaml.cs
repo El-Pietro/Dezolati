@@ -51,6 +51,14 @@ namespace Dezolati.Pages
 
             // po aktualizaci jednou: co je nového v téhle verzi
             await ShowWhatsNewAsync();
+            await RocenkaView.AutoShowAsync(this);   // v lednu jednou: roční souhrn
+            try
+            {
+                // pátek odpoledne / sobota: jednou za víkend, kde hrají kapely v okolí
+                if (await Zabavy.WeekendTextAsync() is string weekend)
+                    await Listek.AlertAsync(this, "🎸 Tenhle víkend v okolí", weekend, "Beru na vědomí");
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Zábavy víkend: {ex.Message}"); }
 
             // nová verze na GitHubu? (max. jednou za 6 h, chyby potichu)
             await UpdatePrompt.CheckAndOfferAsync(this);
@@ -585,7 +593,15 @@ namespace Dezolati.Pages
             try
             {
                 if (choice == add)
+                {
+                    if (SuchyUnor.WouldDropOut)
+                    {
+                        if (await Listek.ShowAsync(this, "Suchý únor 🏜️", SuchyUnor.DropOutQuestion,
+                                ("Zapsat a vypadnout", PencilVariant.Danger), ("Ne, držím", PencilVariant.Primary)) != "Zapsat a vypadnout") return;
+                        SuchyUnor.MarkOut();
+                    }
                     await firestoreService.RecordDrink(userId, AuthSession.DisplayName, p, v, s, michacky: m);
+                }
                 else if (choice == strike)
                     await firestoreService.RecordCorrection(userId, shownDay, p, v, s, m);
                 else

@@ -37,6 +37,33 @@
             <div class="center"><span class="tut-pill">🗺️ Mapa</span> &nbsp;⇄&nbsp; <span class="tut-pill">✈️ Letecká</span></div>
             <div class="small soft center">© ČÚZK · © Esri</div>
             break;
+        case "suchy":
+            <div class="small soft">🏜️ Suchý únor 2027</div>
+            <div><span class="heading-inline">Ty</span><span class="small soft">&nbsp; drží 12 dní</span></div>
+            <div><span class="heading-inline">Denda</span><span class="small soft">&nbsp; drží 12 dní</span></div>
+            <div><span class="heading-inline">Figo</span><span class="small soft">&nbsp; 💀 vypadl 5. 2.</span></div>
+            break;
+        case "rocenka":
+            <div class="small soft center">Tvůj rok 2026 🍻</div>
+            <div><span class="heading-inline">🍺 48 piv</span><span class="small soft">&nbsp; 🍷 6 vín</span></div>
+            <div><span class="heading-inline">Hospoda roku</span><span class="small soft">&nbsp; U Peťky</span></div>
+            <div><span class="heading-inline">Parťák roku</span><span class="small soft">&nbsp; Denda</span></div>
+            break;
+        case "widget":
+            <div><span class="heading-inline">Dnes</span><span class="small soft">&nbsp; 5 kousků</span></div>
+            <div class="grid4" style="margin-top:6px">
+                @foreach (var e in new[] { "🍺", "🍷", "🥃", "🍹" })
+                {
+                    <div class="tut-chip">@e</div>
+                }
+            </div>
+            <div class="small soft center">jen v appce pro Android</div>
+            break;
+        case "misc16":
+            <div class="small soft center">🔊 pšš – kámoš si s tebou připíjí</div>
+            <div><span class="heading-inline">🏆 U Peťky</span><span class="small soft">&nbsp; 12 návštěv</span></div>
+            <div class="small soft center">⏰ Už 30 minut nic? (i na webu)</div>
+            break;
         case "misc":
             <div class="small soft center">🌍 Wien · Salzburg · Bayern… hospody i venku</div>
             <div><span class="heading-inline">1. Denda ⠿</span><span class="small soft">&nbsp; (podrž a přetáhni)</span></div>

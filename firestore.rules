@@ -245,6 +245,30 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Celkové statistiky appky (functions globalRollup): čte každý přihlášený, píše jen server.
+    match /GlobalStats/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // Výzvy (Suchý únor): P = { uid: { N, J, O } }. Každý se jen přidá sám za sebe (N = přezdívka, J = čas serveru);
+    // vypadnutí (O) zapisuje jen server, odhlásit se nejde.
+    match /Challenges/{id} {
+      function entryOk(e) {
+        return e.keys().hasOnly(['N', 'J']) && e.N is string && e.N.size() <= 40 && e.J == request.time;
+      }
+      allow read: if signedIn();
+      allow create: if signedIn() && id.matches('suchy-unor-[0-9]{4}')
+                    && request.resource.data.keys().hasOnly(['P'])
+                    && request.resource.data.P.keys().hasOnly([me()])
+                    && entryOk(request.resource.data.P[me()]);
+      allow update: if signedIn()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['P'])
+                    && request.resource.data.P.diff(resource.data.P).affectedKeys().hasOnly([me()])
+                    && !(me() in resource.data.P)
+                    && entryOk(request.resource.data.P[me()]);
+    }
+
     // Katalogy hospod v zahraničí: „někdo z appky je tady“ (poloha zaokrouhlená na půl stupně, ~50 km).
     // Čte kdokoli (GitHub Action hospody-svet.yml bez klíče), zapisuje přihlášený jen tyhle tři údaje.
     match /CatalogWanted/{key} {

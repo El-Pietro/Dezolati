@@ -60,6 +60,25 @@ namespace Dezolati.Services
             return new(doc.Str("Event") ?? "", got, prog, advent);
         }
 
+        /// <summary>Jen správce: uznat odznak (functions badgeGrant). Vrací text výsledku.</summary>
+        public static async Task<string> GrantAsync(string uid, string badgeId)
+        {
+            var token = await AuthSession.GetTokenAsync();
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            using var req = new HttpRequestMessage(HttpMethod.Post, "https://europe-west10-dezolati.cloudfunctions.net/badgeGrant")
+            {
+                Content = new StringContent(new JsonObject { ["data"] = new JsonObject { ["uid"] = uid, ["badge"] = badgeId } }.ToJsonString(),
+                    System.Text.Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var res = await http.SendAsync(req);
+            var node = JsonNode.Parse(await res.Content.ReadAsStringAsync());
+            Cache.Remove(uid);
+            return res.IsSuccessStatusCode
+                ? node?["result"]?.GetValue<string>() ?? "Uznáno."
+                : node?["error"]?["message"]?.GetValue<string>() ?? $"Chyba {(int)res.StatusCode}";
+        }
+
         /// <summary>Naposledy načtený stav (bez čtení); null = ještě nenačteno.</summary>
         public static BadgeState? Cached(string uid) => Cache.TryGetValue(uid, out var c) ? c.State : null;
 

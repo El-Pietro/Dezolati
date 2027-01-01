@@ -9,6 +9,15 @@
 <div class="listek">
     <div class="stack">
         <div class="title">@(isMe ? "Moje statistiky" : $"Statistiky: {aliasShown ?? Nick}")</div>
+        @if (isMe)
+        {
+            <PencilButton Text="🌍 Celkové statistiky" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => Nav.NavigateTo("celkove"))" />
+        }
+        @if (isMe && Rocenka.OfferedYear is int ry)
+        {
+            @* leden–únor: roční souhrn (Services/Rocenka.cs) *@
+            <PencilButton Text="@($"🍻 Tvůj rok {ry}")" Small="true" Variant="PencilVariant.Secondary" OnClick="@(() => WebRocenka.ShowAsync(ry))" />
+        }
         @if (nowText != null)
         {
             <div class="heading center">@nowText</div>
@@ -370,8 +379,25 @@
         Preferences.Set("badges_open", badgesOpen);
     }
 
-    private Task ShowBadge(BadgeView v) => Note.AlertAsync(v.Badge.Name,
-        v.Badge.Desc + (v.Got ? $"\n\nZískáno{(v.Sub.Length > 0 ? $": {v.Sub}" : "")} ✔" : v.IsProgress ? $"\n\nZatím {v.Sub}" : ""));
+    private async Task ShowBadge(BadgeView v)
+    {
+        var text = v.Badge.Desc + (v.Got ? $"\n\nZískáno{(v.Sub.Length > 0 ? $": {v.Sub}" : "")} ✔" : v.IsProgress ? $"\n\nZatím {v.Sub}" : "");
+        // správce: nezískaný odznak jde uznat (zapomenutý zápis…)
+        if (Events.IsAdmin && !v.Got && !v.Badge.Meta && userId is string target)
+        {
+            if (await Note.ShowAsync(v.Badge.Name, text, ("OK", PencilVariant.Primary), ("Uznat odznak", PencilVariant.Secondary)) != "Uznat odznak") return;
+            string msg;
+            using (Note.Busy("Odznak", "Uznávám…"))
+            {
+                try { msg = await Badges.GrantAsync(target, v.Badge.Id); }
+                catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+            }
+            await Note.AlertAsync("Odznak", msg);
+            await LoadBadgesAsync(target);
+            return;
+        }
+        await Note.AlertAsync(v.Badge.Name, text);
+    }
     private bool monthsOpen, monthsLoading, spendOpen, estimating;
 
     private bool chartsVisible;
@@ -557,8 +583,9 @@
 
     private string PubInfo(PubStat p)
     {
-        var info = Cz.Plural(p.Count, "kousek", "kousky", "kousků");
-        if (p.Visits > 0) info += $" · {Cz.Plural(p.Visits, "návštěva", "návštěvy", "návštěv")}";
+        var info = p.Visits > 0
+            ? $"{Cz.Plural(p.Visits, "návštěva", "návštěvy", "návštěv")} · {Cz.Plural(p.Count, "kousek", "kousky", "kousků")}"
+            : Cz.Plural(p.Count, "kousek", "kousky", "kousků");
         if (p.LastAt is DateTime at) info += $" · naposledy {at.ToLocalTime().ToString("d. M.", Cs)}";
         if (isMe && p.Kc > 0) info += $" · {Kc(p.Kc)}";
         return info;

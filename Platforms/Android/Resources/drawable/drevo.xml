@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- pozadí okna appky = dřevo (MainActivity): při přechodu mezi stránkami prosvítá místo bílé -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/drevo_obr" android:gravity="fill" />

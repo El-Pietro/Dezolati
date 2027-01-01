@@ -13,6 +13,9 @@
  *  - osmReport:      návrh poznámky do OpenStreetMap (zavřeno / otevřeno / nový podnik) → adminovi ke schválení
  *  - deleteAccount:  smazání účtu a všech dat uživatele (appka i web, kvůli Google Play)
  *  - inviteAction:   pozvánky na vybrané kámoše (založit, Jdu / Nejdu, pozvat další, přidat se)
+ *  - Suchý únor (v atThePub): první únorový zápis účastníka → Challenges/suchy-unor-{rok}.P.{uid}.O + oznámení kámošům
+ *  - webReminder:    připomínka „už X minut nic?“ pro web (Cloud Tasks naplánuje atThePub, Android ji má v telefonu)
+ *  - celkové statistiky: v alkoholikDne (7:00) se včerejšek přičte do GlobalStats/prehled; globalBackfill = přepočet (admin)
  *  - alkoholikDne:   v 7:00 po pátku, sobotě, svátku a dni před svátkem → top 3 mezi kámoši
  *  - akce u kámoše (akce.js): akceAction, akceDrink, akceResults → Akce/{id} (akční lístek, bečky, výsledky)
  *  - eventy (vanoce.js): eventsSync, badgesDrink, badgesCheer, badgesInvite, badgesSuchyStart, trhReport, trhAction
@@ -23,6 +26,8 @@
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onTaskDispatched } = require("firebase-functions/v2/tasks");
+const { getFunctions } = require("firebase-admin/functions");
 const { defineString } = require("firebase-functions/params");
 const monitoring = require("@google-cloud/monitoring");
 const { setGlobalOptions, logger } = require("firebase-functions/v2");
@@ -218,6 +223,93 @@ async function updatePubTally(d) {
   });
 }
 
+// ---------------- Suchý únor ----------------
+// Challenges/suchy-unor-{rok}: P = { uid: { N: přezdívka, J: kdy se přidal, O: den vypadnutí (server) } }.
+// První zápis v únoru (hospodský den) = vypadl → zapíše O a kámošům přijde oznámení. Čte se jen u únorových zápisů.
+async function checkSuchyUnor(d, drinkId) {
+  const day = String(d.Day || "");
+  if (!/^\d{4}-02-\d{2}$/.test(day)) return;
+  const ref = db.doc(`Challenges/suchy-unor-${day.slice(0, 4)}`);
+  const out = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const me = snap.exists ? snap.get(`P.${d.UserId}`) : null;
+    if (!me || me.O) return null;
+    tx.update(ref, { [`P.${d.UserId}.O`]: day, [`P.${d.UserId}.OAt`]: FieldValue.serverTimestamp() });
+    return me;
+  });
+  if (!out) return;
+
+  const daysHeld = Number(day.slice(8, 10)) - 1;   // 1. 2. = 0 dní
+  const user = await db.doc(`Users/${d.UserId}`).get();
+  const nick = user.get("Nickname") || out.N || "Někdo";
+  const g = user.get("Gender");
+  const vypadl = g === "Píčka" ? "vypadla" : g === "Píč" ? "vypadl" : "vypadl(a)";
+  const what = (Number(d.Pivo) || 0) > 0 ? "pivo" : (Number(d.Vino) || 0) > 0 ? "víno" : (Number(d.Panaky) || 0) > 0 ? "panáka" : "drink";
+  const held = daysHeld === 0 ? "hned první den" : `po ${daysHeld} ${daysHeld === 1 ? "dni" : "dnech"}`;
+  const masked = new Set(user.get("MaskFor") || []);
+  const friends = (await friendsOf(d.UserId)).filter((f) => !masked.has(f));
+  if (friends.length === 0) return;
+  await notify(friends, `💀 ${nick} ${vypadl} ze Suchého února`, `${held} – zapsal(a) si ${what}.`, { type: "suchy", fromUid: d.UserId });
+}
+
+// ---------------- připomínka pro web ----------------
+// Web si sám oznámení za X minut naplánovat neumí (zavřený prohlížeč) → po zápisu z webu (pole Remind = minuty)
+// naplánuje Cloud Tasks jedno volání webReminder. Další zápis ho „posune“: starší připomínka zjistí, že
+// mezitím přibyl novější drink (Users.LastDrinkAt), a nic nepošle. Nikdy přes hranici hospodského dne (6:00).
+const REMINDER_REGION = "europe-west3";
+
+function pragueHourDate(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+
+async function scheduleWebReminder(d) {
+  const minutes = Number(d.Remind) || 0;
+  if (minutes < 10 || minutes > 180) return;
+  const at = d.DrinkAt?.toMillis ? d.DrinkAt.toMillis() : Date.now();
+  const fireAt = at + minutes * 60000;
+  const delay = Math.round((fireAt - Date.now()) / 1000);
+  if (delay < 30) return;   // zápis dorazil pozdě (fronta bez signálu) → připomínka by už byla k ničemu
+  const a = pragueHourDate(at), f = pragueHourDate(fireAt);
+  if (a.hour < 6 && (f.hour >= 6 || f.date !== a.date)) return;   // po 6:00 je nový tah
+  const kind = (Number(d.Panaky) || 0) + (Number(d.Michacky) || 0) > (Number(d.Pivo) || 0) ? "panak"
+    : (Number(d.Vino) || 0) > (Number(d.Pivo) || 0) ? "vino" : "pivo";
+  await getFunctions().taskQueue(`locations/${REMINDER_REGION}/functions/webReminder`)
+    .enqueue({ uid: d.UserId, at, minutes, kind }, { scheduleDelaySeconds: delay });
+}
+
+exports.webReminder = onTaskDispatched({
+  region: REMINDER_REGION,
+  retryConfig: { maxAttempts: 1 },
+  rateLimits: { maxConcurrentDispatches: 5 },
+}, async (req) => {
+  const { uid, at, minutes, kind } = req.data || {};
+  if (!uid || !at) return;
+  const user = await db.doc(`Users/${uid}`).get();   // 1 čtení
+  const last = user.get("LastDrinkAt")?.toMillis?.() ?? 0;
+  if (last > at + 1000) return;   // mezitím zapsal další → tuhle připomínku přebila novější
+
+  const snap = await db.collection("PushTokens").where("Uid", "==", uid).where("Platform", "==", "Web").get();
+  const tokens = snap.docs.map((t) => ({ token: t.get("Token"), ref: t.ref })).filter((t) => t.token);
+  if (tokens.length === 0) return;
+
+  const what = { pivo: ["🍺", "pivo"], vino: ["🍷", "víno"], panak: ["🥃", "panáka"] }[kind] || ["🍺", "pivo"];
+  const title = `Už ${minutes} minut nic? ${what[0]}`;
+  const body = `Nezapomněl(a) jsi zapsat? Nebo si dej ještě ${what[1]}.`;
+  const res = await getMessaging().sendEachForMulticast({
+    tokens: tokens.map((t) => t.token),
+    data: { type: "reminder", title, body, kind: kind || "pivo" },
+    webpush: { headers: { Urgency: "high", TTL: "1800" } },
+  });
+  await Promise.all(res.responses.map((r, i) => {
+    const code = r.error?.code;
+    return code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token"
+      ? tokens[i].ref.delete() : null;
+  }));
+});
+
 exports.atThePub = onDocumentCreated("Drinks/{id}", async (event) => {
   const d = event.data?.data();
   if (!d || !d.UserId) return;
@@ -226,6 +318,8 @@ exports.atThePub = onDocumentCreated("Drinks/{id}", async (event) => {
   try { await trackTogether(d); } catch (e) { console.error("together", e); }
   const total = (Number(d.Pivo) || 0) + (Number(d.Vino) || 0) + (Number(d.Panaky) || 0) + (Number(d.Michacky) || 0);
   if (total <= 0) return;
+  try { await scheduleWebReminder(d); } catch (e) { console.error("webReminder", e); }
+  try { await checkSuchyUnor(d, event.params.id); } catch (e) { console.error("suchyUnor", e); }
 
   const at = d.DrinkAt?.toMillis ? d.DrinkAt.toMillis() : Date.now();
   const sessionRef = db.doc(`DrinkSessions/${d.UserId}`);
@@ -673,8 +767,126 @@ function wasPartyNight(today) {
   return hol.has(isoOf(y)) || hol.has(isoOf(today));   // včera svátek, nebo dnes svátek = včera den před ním
 }
 
+// ---------------- celkové statistiky appky (všichni) ----------------
+// Bez zápisů navíc: telefon ke každému drinku přičte do svého DailyDrinks i hodinu (H.h22), hospodu (Pub.{id})
+// a jestli chce být v žebříčcích (G). Ráno v 7:00 se včerejší denní součty (čtení = kdo včera pil) přičtou
+// do jednoho dokumentu GlobalStats/prehled, který appka čte jednou denně.
+// Skrytí (G == false, tajný režim, nehlásí pití) jsou jen v anonymních součtech, ne v žebříčcích jménem.
+const GLOBAL_FROM = "2026-10-01";
+const n0g = (x) => Math.max(0, Number(x) || 0);
+
+function emptyGlobal() {
+  return { U: {}, H: {}, D: [0, 0, 0, 0, 0, 0, 0], Pubs: {}, Rec: null, Alk: [], R: {}, DT: {},
+    Sum: { P: 0, V: 0, S: 0, M: 0, T: 0 }, People: 0, Upd: "" };
+}
+
+/** Kdo je skrytý: G z DailyDrinks (3.16+); starší verze → podle profilu (jen pro ty, co G nemají). */
+async function hiddenUsers(docs) {
+  const hidden = new Set();
+  const unknown = [];
+  for (const d of docs) {
+    const g = d.get("G");
+    if (g === false) hidden.add(d.get("UserId"));
+    else if (g !== true && d.get("UserId")) unknown.push(d.get("UserId"));
+  }
+  const ids = [...new Set(unknown)];
+  for (let i = 0; i < ids.length; i += 100) {
+    for (const u of await db.getAll(...ids.slice(i, i + 100).map((id) => db.doc(`Users/${id}`)))) {
+      if (!u.exists) continue;
+      const share = u.get("ShareLevel") ?? 2;
+      if (share === 0 || (u.get("MaskFor") || []).length > 0 || u.get("GlobalHide") === true) hidden.add(u.id);
+    }
+  }
+  return hidden;
+}
+
+function prevIso(iso) { return isoOf(addDays(new Date(`${iso}T00:00:00Z`), -1)); }
+
+/** Přičte jeden hospodský den do přehledu. */
+function applyGlobalDay(G, day, docs, hidden) {
+  if (G.Upd && day <= G.Upd) return;   // ten den už je započítaný
+  let dayTotal = 0;
+  const vis = {};
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+  for (const d of docs) {
+    const uid = d.get("UserId");
+    const p = n0g(d.get("Pivo")), v = n0g(d.get("Vino")), s = n0g(d.get("Panaky")), m = n0g(d.get("Michacky"));
+    const t = p + v + s + m;
+    if (!uid || t <= 0) continue;
+    dayTotal += t;
+    G.Sum.P += p; G.Sum.V += v; G.Sum.S += s; G.Sum.M += m; G.Sum.T += t;
+    G.D[dow] += t;
+    for (const [k, n] of Object.entries(d.get("H") || {})) G.H[k] = (G.H[k] || 0) + n0g(n);
+    const names = d.get("PubN") || {};
+    for (const [id, n] of Object.entries(d.get("Pub") || {})) {
+      if (n0g(n) <= 0) continue;
+      const pub = G.Pubs[id] || { N: null, C: 0, V: 0 };
+      pub.N = names[id] || pub.N;
+      pub.C += n0g(n);
+      pub.V += 1;   // návštěva = člověk × den
+      G.Pubs[id] = pub;
+    }
+    const u = G.U[uid] || { P: 0, V: 0, S: 0, M: 0, T: 0, Days: 0, Streak: 0, Best: 0, Last: "" };
+    if (!G.U[uid]) G.People += 1;
+    if (hidden.has(uid)) { u.Hide = true; } else { delete u.Hide; vis[uid] = [p, v, s, m]; }
+    u.P += p; u.V += v; u.S += s; u.M += m; u.T += t; u.Days += 1;
+    u.Streak = u.Last === prevIso(day) ? u.Streak + 1 : 1;
+    u.Best = Math.max(u.Best, u.Streak);
+    u.Last = day;
+    G.U[uid] = u;
+  }
+  // posledních 31 dní po lidech (týden / měsíc), denní součty appky 60 dní
+  G.R[day] = vis;
+  for (const k of Object.keys(G.R).sort().slice(0, -31)) delete G.R[k];
+  if (dayTotal > 0) G.DT[day] = dayTotal;
+  for (const k of Object.keys(G.DT).sort().slice(0, -60)) delete G.DT[k];
+  if (dayTotal > 0 && (!G.Rec || dayTotal > G.Rec.T)) G.Rec = { Day: day, T: dayTotal };
+  // alkoholik dne: nejvíc kousků mezi viditelnými
+  const top = Object.entries(vis).map(([uid, a]) => ({ Uid: uid, T: a[0] + a[1] + a[2] + a[3] })).sort((a, b) => b.T - a.T)[0];
+  if (top) { G.Alk.unshift({ Day: day, Uid: top.Uid, T: top.T }); G.Alk = G.Alk.slice(0, 30); }
+  // hospod max. 300 (nejvíc návštěv)
+  const pubs = Object.entries(G.Pubs);
+  if (pubs.length > 300) G.Pubs = Object.fromEntries(pubs.sort((a, b) => b[1].V - a[1].V).slice(0, 300));
+  G.Upd = day;
+}
+
+async function globalRollup(day) {
+  const ref = db.doc("GlobalStats/prehled");
+  const snap = await ref.get();
+  const G = snap.exists ? { ...emptyGlobal(), ...snap.data() } : emptyGlobal();
+  if (G.Upd && day <= G.Upd) return;
+  const daily = await db.collection("DailyDrinks").where("Day", "==", day).get();
+  applyGlobalDay(G, day, daily.docs, await hiddenUsers(daily.docs));
+  await ref.set(G);
+  logger.info(`Celkové statistiky: ${day}, ${daily.size} lidí`);
+}
+
+/** Jen admin: přehled znovu od 1. 10. 2026 ze všech denních součtů (jednorázově; čtení = dny × lidi). */
+exports.globalBackfill = onCall({ timeoutSeconds: 300, memory: "512MiB" }, async (request) => {
+  const admin = ADMIN_UID.value();
+  if (!request.auth || !admin || request.auth.uid !== admin) throw new HttpsError("permission-denied", "Jen správce.");
+  const yesterday = isoOf(addDays(pragueToday(), -1));
+  const snap = await db.collection("DailyDrinks").where("Day", ">=", GLOBAL_FROM).get();
+  const byDay = new Map();
+  for (const d of snap.docs) {
+    const day = d.get("Day");
+    if (!day || day > yesterday) continue;
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(d);
+  }
+  const hidden = await hiddenUsers(snap.docs.filter((d) => d.get("G") !== true && d.get("G") !== false)
+    .filter((d, i, a) => a.findIndex((x) => x.get("UserId") === d.get("UserId")) === i));
+  for (const d of snap.docs) if (d.get("G") === false) hidden.add(d.get("UserId"));
+  const G = emptyGlobal();
+  for (const day of [...byDay.keys()].sort()) applyGlobalDay(G, day, byDay.get(day), hidden);
+  await db.doc("GlobalStats/prehled").set(G);
+  return `Hotovo: ${byDay.size} dní, ${snap.size} denních součtů, ${G.People} lidí, ${G.Sum.T} kousků.`;
+});
+
 exports.alkoholikDne = onSchedule({ schedule: "0 7 * * *", region: "europe-west3", timeZone: "Europe/Prague" }, async () => {
   const today = pragueToday();
+  // celkové statistiky appky: včerejšek se přičte každý den (ne jen po pátku)
+  try { await globalRollup(isoOf(addDays(today, -1))); } catch (e) { logger.error("Celkové statistiky", e); }
   if (!wasPartyNight(today)) return;
   const day = isoOf(addDays(today, -1));
 
@@ -920,7 +1132,7 @@ exports.inviteAction = onCall(async (request) => {
 //
 // Společný večer = hospodský den, kdy dva kámoši pili ve stejné hospodě, nebo mimo hospodu (doma, venku, trhy)
 // do 150 m od sebe. Jen když oba sdílí místo (SharePub). Server si vede:
-//   UserDays/{uid}_{den}       Pubs: [id], Points: [{Lat, Lon}] – kde dnes pil (jen server)
+//   UserDays/{uid}_{den}       Pubs: [id], Points: [{Lat, Lon}], ExpireAt – kde dnes pil (jen server, TTL 14 dní)
 //   TogetherDays/{a}_{b}_{den} značka „tenhle den už započítán“ (jen server)
 //   Together/{uid}             Counts: {kámoš: počet}, Last: {kámoš: den} – čte jen majitel
 // Kámoše prohledává jen při prvním zápisu na novém místě dne.
@@ -961,6 +1173,8 @@ async function trackTogether(d) {
       UserId: d.UserId, Day: d.Day,
       Pubs: place.Pub ? [...pubs, place.Pub] : pubs,
       Points: place.Pub ? pts : [...pts, place],
+      // TTL politika Firestore (ExpireAt na UserDays) smaže den po 14 dnech – potřeba je jen dnešek
+      ExpireAt: Timestamp.fromMillis(Date.now() + 14 * 86400000),
     });
   });
   if (!isNew) return;

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tlačítka 4×1: 🍺 🍷 🥃 🍹 s dnešním počtem (Platforms/Android/Widgety.cs) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@drawable/widget_papir"
+    android:padding="4dp">
+    <TextView android:id="@+id/tl_pivo" style="@style/WidgetTlacitkoVysoke" android:text="🍺" />
+    <TextView android:id="@+id/tl_vino" style="@style/WidgetTlacitkoVysoke" android:text="🍷" />
+    <TextView android:id="@+id/tl_panak" style="@style/WidgetTlacitkoVysoke" android:text="🥃" />
+    <TextView android:id="@+id/tl_michacka" style="@style/WidgetTlacitkoVysoke" android:text="🍹" />
+</LinearLayout>

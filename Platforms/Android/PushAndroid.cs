@@ -43,6 +43,7 @@ namespace Dezolati.Droid
                 case "drink":
                     // „Žanet si právě dala pivo“ + tlačítka reakcí (jen jednou na sezení)
                     Services.FriendsNow.Invalidate();
+                    if (D("fromUid") is string wFrom) PushAndroid.RememberForWidget(wFrom, title ?? "");   // widget „Kdo pije“
                     var session = D("sessionId");
                     if (D("fromUid") is string from && session != null && !Services.Cheers.Reacted(session))
                         PushAndroid.AddDrinker(this, from, title ?? "", body, session,
@@ -184,12 +185,14 @@ namespace Dezolati.Droid
             try
             {
                 EnsureChannel();
+                EnsureCheersChannel();
                 var last = cheers[^1];
                 var title = cheers.Count == 1
                     ? $"{last.FromNick} si s tebou připíjí {last.Emoji}"
                     : $"{Services.Cz.Plural(cheers.Count, "kámoš si", "kámoši si", "kámošů si")} s tebou {(cheers.Count < 5 ? "připili" : "připilo")} 🍻";
                 var line = string.Join(" · ", cheers.Select(c => $"{c.FromNick} {c.Emoji}"));
-                var builder = Base(context, title, cheers.Count == 1 ? "Na zdraví! 🍻" : line);
+                var builder = Base(context, title, cheers.Count == 1 ? "Na zdraví! 🍻" : line, CheersChannelId)
+                    .SetSound(SoundUri(Services.Sound.Pivo));   // Android 7 a starší (bez kanálů)
                 if (cheers.Count > 1)
                 {
                     var inbox = new NotificationCompat.InboxStyle().SetBigContentTitle(title);
@@ -216,6 +219,7 @@ namespace Dezolati.Droid
                     .SetContentTitle("Dezoláti")
                     .SetGroup(Group)
                     .SetGroupSummary(true)
+                    .SetGroupAlertBehavior(NotificationCompat.GroupAlertChildren)   // zvoní jen samotné oznámení (pšš u připíjení)
                     .SetOnlyAlertOnce(true)
                     .SetAutoCancel(true);
                 NotificationManagerCompat.From(context).Notify(SummaryId, summary.Build());
@@ -244,6 +248,31 @@ namespace Dezolati.Droid
         }
 
         /// <summary>Kdo je teď v oznámení: posledních 3 h, jen sezení, kterým jsem ještě nepřipil.</summary>
+        // ---------------- widget „Kdo pije“ (z oznámení, bez čtení) ----------------
+
+        public sealed record WidgetDrinker(string Uid, string Line, DateTime At);
+        private const string KeyWidgetDrinkers = "widget_pijou";
+
+        public static void RememberForWidget(string uid, string line)
+        {
+            lock (DrinkersGate)
+            {
+                var list = WidgetDrinkers().Where(d => d.Uid != uid).ToList();
+                list.Add(new WidgetDrinker(uid, line, DateTime.UtcNow));
+                Microsoft.Maui.Storage.Preferences.Set(KeyWidgetDrinkers, System.Text.Json.JsonSerializer.Serialize(list));
+            }
+            Services.WidgetHook.Changed();
+        }
+
+        /// <summary>Kámoši, o kterých přišlo „si právě dal…“ za poslední 3 h (nejnovější první).</summary>
+        public static List<WidgetDrinker> WidgetDrinkers()
+        {
+            List<WidgetDrinker> list;
+            try { list = System.Text.Json.JsonSerializer.Deserialize<List<WidgetDrinker>>(Microsoft.Maui.Storage.Preferences.Get(KeyWidgetDrinkers, "[]")) ?? new(); }
+            catch { list = new(); }
+            return list.Where(d => DateTime.UtcNow - d.At < DrinkerMaxAge).OrderByDescending(d => d.At).ToList();
+        }
+
         public static List<Drinker> Drinkers()
         {
             lock (DrinkersGate)
@@ -365,13 +394,13 @@ namespace Dezolati.Droid
             catch { }
         }
 
-        private static NotificationCompat.Builder Base(Context context, string? title, string? body)
+        private static NotificationCompat.Builder Base(Context context, string? title, string? body, string channel = ChannelId)
         {
             var intent = context.PackageManager?.GetLaunchIntentForPackage(context.PackageName ?? "");
             intent?.AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop);
             var pending = intent == null ? null : PendingIntent.GetActivity(context, 0, intent,
                 PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-            var b = new NotificationCompat.Builder(context, ChannelId)
+            var b = new NotificationCompat.Builder(context, channel)
                 .SetSmallIcon(Resource.Drawable.ic_stat_beer)
                 .SetColor(unchecked((int)0xFF6B3E1E))
                 .SetContentTitle(title)
@@ -385,6 +414,46 @@ namespace Dezolati.Droid
         }
 
         public const string ChannelId = "kamosi";
+
+        /// <summary>Připíjení má vlastní kanál se zvukem otevřeného piva (zvuk kanálu nejde dodatečně změnit).</summary>
+        public const string CheersChannelId = "pripitky_pivo";
+        private const string OldCheersChannelId = "pripitky";   // 3.16 test: vznikl bez zvuku → smazat
+
+        /// <summary>Zvuk z Resources/raw přes číslo zdroje (podle jména ho některé telefony – Samsung – nenajdou).</summary>
+        private static global::Android.Net.Uri SoundUri(string name)
+        {
+            var id = Ctx.Resources?.GetIdentifier(name, "raw", Ctx.PackageName) ?? 0;
+            var scheme = global::Android.Content.ContentResolver.SchemeAndroidResource;   // „global::“ v $"{…}" bere překladač jako formát
+            return global::Android.Net.Uri.Parse($"{scheme}://{Ctx.PackageName}/{id}")!;
+        }
+
+        /// <summary>Krátký zvuk v appce (Services.Sound).</summary>
+        public static void PlaySound(string name)
+        {
+            var id = Ctx.Resources?.GetIdentifier(name, "raw", Ctx.PackageName) ?? 0;
+            if (id == 0) return;
+            var mp = global::Android.Media.MediaPlayer.Create(Ctx, id);
+            if (mp == null) return;
+            mp.Completion += (_, _) => mp.Release();
+            mp.Start();
+        }
+
+        public static void EnsureCheersChannel()
+        {
+            if (Build.VERSION.SdkInt < BuildVersionCodes.O) return;
+            var nm = (NotificationManager?)Ctx.GetSystemService(Context.NotificationService);
+            if (nm?.GetNotificationChannel(OldCheersChannelId) != null) nm.DeleteNotificationChannel(OldCheersChannelId);
+            if (nm?.GetNotificationChannel(CheersChannelId) != null) return;
+            var ch = new NotificationChannel(CheersChannelId, "Připíjení", NotificationImportance.High)
+            {
+                Description = "Když si s tebou kámoš připije (zvuk otevřeného piva)"
+            };
+            ch.SetSound(SoundUri(Services.Sound.Pivo), new global::Android.Media.AudioAttributes.Builder()
+                .SetUsage(global::Android.Media.AudioUsageKind.Notification)!
+                .SetContentType(global::Android.Media.AudioContentType.Sonification)!
+                .Build());
+            nm?.CreateNotificationChannel(ch);
+        }
 
         private static Context Ctx => global::Android.App.Application.Context;
 

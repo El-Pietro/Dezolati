@@ -17,6 +17,14 @@
             <ScrollView>
                 <VerticalStackLayout Spacing="6">
                     <Label x:Name="TitleLabel" Text="Statistiky" Style="{StaticResource Title}" />
+                    <!-- celkové statistiky appky (Pages/Celkove), jen u mě -->
+                    <controls:PencilButton x:Name="GlobalButton" Text="🌍 Celkové statistiky" Variant="Secondary" IsVisible="False"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnGlobalClicked" />
+                    <!-- leden–únor: roční souhrn (Services/Rocenka.cs), jen u mě -->
+                    <controls:PencilButton x:Name="RocenkaButton" Text="🍻 Tvůj rok" Variant="Secondary" IsVisible="False"
+                                           FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}"
+                                           Clicked="OnRocenkaClicked" />
                     <!-- kde teď sedí (jen když to hlásí kámošům) -->
                     <Label x:Name="NowLabel" Style="{StaticResource Heading}" HorizontalTextAlignment="Center" IsVisible="False" />
                     <!-- promile kámoše (odhad z jeho posledního zápisu) -->

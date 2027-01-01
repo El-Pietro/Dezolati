@@ -5,12 +5,31 @@
 
     /// <summary>
     /// „Ukázat, jak to funguje“ u novinek: pár lístků za sebou (Další / Přeskočit) ke každé verzi.
-    /// Náhledy: „pub“ hospoda na lístku, „friends“ Kámoši podle hospod, „listek“ nový hlavní lístek.
+    /// Náhledy: „pub“ hospoda na lístku, „friends“ Kámoši podle hospod, „listek“ nový hlavní lístek,
+    /// 3.16: „suchy“ Suchý únor, „rocenka“ roční souhrn, „widget“ lístek na ploše, „misc16“ drobnosti.
     /// </summary>
     public static class Tutorial
     {
         private static readonly Dictionary<string, TutorialStep[]> Steps = new()
         {
+            ["3.16"] = new[]
+            {
+                new TutorialStep("Suchý únor 🏜️",
+                    "V Kámoších se do konce ledna přihlásíš do Suchého února. Kdo si v únoru cokoli zapíše, vypadne – a kámoši dostanou oznámení. Ťukni na nadpis a uvidíš, jak drží celá appka.",
+                    "suchy"),
+                new TutorialStep("Tvůj rok 2026",
+                    "Co všechno jsi vypil(a), hospoda a parťák roku, nejdelší série. V lednu ho najdeš ve svých statistikách a můžeš ho poslat dál.",
+                    "rocenka"),
+                new TutorialStep("Lístek na ploše",
+                    "V appce pro Android si podrž plochu → Widgety → Dezoláti. Lístek s čárkami, tlačítka 🍺 🍷 🥃 🍹, mini pivo, promile, Suchý únor i kdo z kámošů pije – zapíšeš bez otevírání appky.",
+                    "widget"),
+                new TutorialStep("Celkové statistiky 🌍",
+                    "Ve svých statistikách ťukni na „Celkové statistiky“: síň slávy celé appky (týden, měsíc, celkem), alkoholik dne, kdy se nejvíc pije a nejoblíbenější hospody. Přepneš i na „Jen kámoši“. Kdo nechce být v žebříčku jménem, vypne to v Nastavení.",
+                    "best"),
+                new TutorialStep("A ještě…",
+                    "Připíjení teď zní jako otevřené pivo. Nejčastější hospody se řadí podle návštěv, ne podle vypitého. A na webu chodí připomínka „Už 30 minut nic?“ – zapneš ji v Nastavení. V Kámoších najdeš 🎸 zábavy v okolí z webů kapel.",
+                    "misc16"),
+            },
             ["3.15"] = new[]
             {
                 new TutorialStep("Kdo s tebou sedí",

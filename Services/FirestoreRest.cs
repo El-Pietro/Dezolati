@@ -132,6 +132,10 @@ namespace Dezolati.Services
             return FsDoc.From(node!);
         }
 
+        /// <summary>Smaže jen uvedená pole (pole v masce bez hodnoty = smazat).</summary>
+        public static Task DeleteFieldsAsync(string path, params string[] fields) =>
+            CommitAsync(new[] { SetWrite(path, new(), mask: fields) });
+
         public static Task DeleteAsync(string path) =>
             SendAsync(HttpMethod.Delete, $"{BaseUrl}/{path}", null);
 

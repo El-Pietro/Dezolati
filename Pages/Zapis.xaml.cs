@@ -107,6 +107,13 @@ public partial class Zapis : ContentPage
             return;
         }
 
+        if (SuchyUnor.WouldDropOut)
+        {
+            if (await Listek.ShowAsync(this, "Suchý únor 🏜️", SuchyUnor.DropOutQuestion,
+                    ("Zapsat a vypadnout", PencilVariant.Danger), ("Ne, držím", PencilVariant.Primary)) != "Zapsat a vypadnout") return;
+            SuchyUnor.MarkOut();
+        }
+
         try
         {
             SetBusy(true);

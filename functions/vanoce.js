@@ -513,6 +513,21 @@ module.exports = function vanoce({ db, notifyData, friendsOf, ADMIN_UID }) {
 
   // ---------------- správce: schválit / zamítnout / opravit trh / přestavět ----------------
 
+  // ---------------- správce: uznat odznak (zapomenutý zápis apod.) ----------------
+  // Přes update() jako běžné odznaky → přepočtou se i souhrnné (Sběratel…) a člověku přijde oznámení.
+  out.badgeGrant = onCall(async (request) => {
+    const me = request.auth?.uid;
+    if (!me || me !== (await admin())) throw new HttpsError("permission-denied", "Jen pro správce.");
+    const { uid, badge } = request.data || {};
+    if (typeof uid !== "string" || !uid || typeof badge !== "string" || !BY_ID[badge]) {
+      throw new HttpsError("invalid-argument", "Neznámý uživatel nebo odznak.");
+    }
+    if (BY_ID[badge].Meta) throw new HttpsError("invalid-argument", "Souhrnné odznaky se počítají samy.");
+    await update(uid, (S, award) => award(badge, "uznáno"));
+    logger.info(`Odznak ${badge} uznán pro ${uid} (správce)`);
+    return `Uznáno: ${BY_ID[badge].Name}`;
+  });
+
   out.trhAction = onCall(async (request) => {
     const me = request.auth?.uid;
     if (!me || me !== (await admin())) throw new HttpsError("permission-denied", "Jen pro správce.");

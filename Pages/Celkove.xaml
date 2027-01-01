@@ -1,0 +1,50 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Dezolati.Controls"
+             x:Class="Dezolati.Pages.Celkove">
+    <!-- Celkové statistiky appky (Services/GlobalStats.cs): žebříčky, alkoholik dne, kdy se pije, hospody -->
+    <Grid RowDefinitions="Auto, *">
+        <Image Grid.RowSpan="2" Source="{AppThemeBinding Light=woodlight.jpg, Dark=wooddark.jpg}" Aspect="AspectFill" />
+
+        <BoxView Grid.Row="0" HeightRequest="0" Color="Transparent" InputTransparent="True" Margin="{DynamicResource TopBarMargin}" />
+        <controls:PencilButton Grid.Row="0" Variant="Outline" Text="Zpět" IsVisible="{OnPlatform Default=True, Android=False}"
+                               HorizontalOptions="Start" Margin="{DynamicResource TopBarMargin}" Clicked="OnZpetClicked" />
+
+        <Border Grid.Row="1" Style="{StaticResource Listek}">
+            <ScrollView>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="Celkové statistiky 🌍" Style="{StaticResource Title}" />
+                    <Label x:Name="SubLabel" Style="{StaticResource Small}" TextColor="{StaticResource InkSoft}" HorizontalTextAlignment="Center" />
+                    <Grid ColumnDefinitions="*, *" ColumnSpacing="8">
+                        <controls:PencilButton x:Name="AllChip" Text="Všichni" Variant="Primary" CommandParameter="all"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}" Clicked="OnCircleClicked" />
+                        <controls:PencilButton x:Name="FriendsChip" Grid.Column="1" Text="Jen kámoši" Variant="Secondary" CommandParameter="friends"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}" Clicked="OnCircleClicked" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*, *, *" ColumnSpacing="6">
+                        <controls:PencilButton x:Name="WeekChip" Text="Týden" Variant="Secondary" CommandParameter="week"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}" Clicked="OnPeriodClicked" />
+                        <controls:PencilButton x:Name="MonthChip" Grid.Column="1" Text="Měsíc" Variant="Primary" CommandParameter="month"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}" Clicked="OnPeriodClicked" />
+                        <controls:PencilButton x:Name="AllTimeChip" Grid.Column="2" Text="Celkem" Variant="Secondary" CommandParameter="all"
+                                               FontSize="{DynamicResource FontButtonSmall}" HeightRequest="{DynamicResource ButtonHeightSmall}" Clicked="OnPeriodClicked" />
+                    </Grid>
+                    <ActivityIndicator x:Name="Busy" IsRunning="False" IsVisible="False" Color="{StaticResource Pencil}" />
+                    <VerticalStackLayout x:Name="Body" Spacing="4" />
+
+                    <!-- kdy se pije (celá appka) -->
+                    <VerticalStackLayout x:Name="ChartsBox" Spacing="4" IsVisible="False">
+                        <Label Text="⏰ Kdy se pije" Style="{StaticResource Heading}" Margin="0,12,0,0" />
+                        <Label x:Name="WhenLabel" Style="{StaticResource Small}" />
+                        <GraphicsView x:Name="HoursChart" HeightRequest="110" />
+                        <Grid ColumnDefinitions="*, *, *, *, *" x:Name="HoursLabels" />
+                        <GraphicsView x:Name="WeekChart" HeightRequest="90" Margin="0,8,0,0" />
+                        <Grid x:Name="WeekLabels" ColumnDefinitions="*, *, *, *, *, *, *" />
+                    </VerticalStackLayout>
+                    <VerticalStackLayout x:Name="Body2" Spacing="4" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Border>
+    </Grid>
+</ContentPage>

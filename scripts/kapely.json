@@ -1,0 +1,61 @@
+[
+  {
+    "band": "Arcus",
+    "urls": [
+      "https://www.arcusrock.com/?p=2"
+    ],
+    "mode": "table",
+    "cfg": {
+      "place": 1,
+      "time": 2,
+      "name": 3
+    }
+  },
+  {
+    "band": "Prorock",
+    "urls": [
+      "http://www.prorock2.cz/akce.php"
+    ],
+    "mode": "prorock"
+  },
+  {
+    "band": "Akcent",
+    "urls": [
+      "http://www.akcent-blansko.cz/"
+    ],
+    "mode": "image",
+    "cfg": {
+      "img": "imgAkce",
+      "cols": [
+        0.18,
+        0.66
+      ]
+    }
+  },
+  {
+    "band": "Sprint",
+    "urls": [
+      "https://www.hudbasprint.cz/"
+    ],
+    "mode": "table",
+    "cfg": {
+      "name": 2,
+      "place": 3
+    }
+  },
+  {
+    "band": "Emergency",
+    "urls": [
+      "https://www.emergency-rock.cz/akce"
+    ],
+    "mode": "emergency"
+  },
+  {
+    "band": "Tandem",
+    "urls": [
+      "https://www.kapelatandem.cz/2027/",
+      "https://www.kapelatandem.cz/2028/"
+    ],
+    "mode": "lines"
+  }
+]

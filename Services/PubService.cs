@@ -63,6 +63,7 @@ namespace Dezolati.Services
                 }
 
                 _overlay = map;
+                _alias = null;   // přidané podniky se mohly změnit → znovu hledat dvojníky v OSM
                 SaveOverlayCache(map);
                 Preferences.Set(KeyOverlaySync, started.Ticks);
             }
@@ -144,19 +145,100 @@ namespace Dezolati.Services
         public static IEnumerable<PubInfo> AllPubs(IReadOnlyList<PubInfo> catalog) =>
             _overlay == null
                 ? catalog
-                : catalog.Concat(_overlay.Values.Where(o => o.Custom != null).Select(o => o.Custom!));
+                : catalog.Concat(_overlay.Values.Where(o => o.Custom != null && AliasOf(o.Custom.Id) == null).Select(o => o.Custom!));
 
-        public static PubInfo? Find(string id) =>
-            id.StartsWith(CustomPrefix)
-                ? (_overlay != null && _overlay.TryGetValue(id, out var o) ? o.Custom : null)
-                : PubCatalog.Find(id);
+        public static PubInfo? Find(string id)
+        {
+            if (!id.StartsWith(CustomPrefix)) return PubCatalog.Find(id);
+            // přidaný podnik, který mezitím přibyl do OSM → rovnou ten z OSM (staré zápisy, oblíbené, statistiky)
+            if (AliasOf(id) is string osm && PubCatalog.Find(osm) is { } merged) return merged;
+            return _overlay != null && _overlay.TryGetValue(id, out var o) ? o.Custom : null;
+        }
+
+        // ---------------- přidaný podnik, který se mezitím objevil v OSM ----------------
+        // Kdo přidá hospodu, co v mapě chyběla, pošle se i poznámka do OSM; mapovači ji doplní a za pár dní je
+        // v katalogu dvakrát. Přidaný podnik se pak sám „spojí“ s tím z OSM: do 60 m a s podobným názvem
+        // (nebo do 15 m s jakýmkoli) → na mapě jen ten z OSM a vše staré (oblíbené, statistiky) ukazuje na něj.
+        // Počítá se jen v telefonu, nic se nezapisuje.
+
+        private static Dictionary<string, string>? _alias;   // c_… → id z OSM
+
+        static PubService()
+        {
+            PubCatalog.Changed += () => _alias = null;
+        }
+
+        /// <summary>Id podniku z OSM, se kterým se přidaný podnik spojil (null = nespojil).</summary>
+        public static string? AliasOf(string customId) =>
+            customId.StartsWith(CustomPrefix) && Aliases().TryGetValue(customId, out var osm) ? osm : null;
+
+        /// <summary>Přidaný podnik už neexistuje (smazaný) – přehled přidaných podniků je načtený a on v něm není.</summary>
+        public static bool IsGoneCustom(string id) =>
+            id.StartsWith(CustomPrefix) && _overlay != null && !_overlay.ContainsKey(id);
+
+        private static Dictionary<string, string> Aliases()
+        {
+            if (_alias != null) return _alias;
+            var map = new Dictionary<string, string>();
+            if (_overlay != null)
+            {
+                foreach (var (id, o) in _overlay)
+                {
+                    if (o.Custom is not { } c) continue;
+                    var name = o.DisplayName ?? c.Name;
+                    foreach (var (p, m) in PubCatalog.Around(c.Lat, c.Lon, 60, 8))
+                    {
+                        if (p.Id.StartsWith(CustomPrefix)) continue;
+                        if (m <= 15 || SimilarName(name, p.Name)) { map[id] = p.Id; break; }
+                    }
+                }
+            }
+            return _alias = map;
+        }
+
+        private static readonly string[] NameNoise =
+            { "hospoda", "hostinec", "restaurace", "restaurant", "pivnice", "bar", "pub", "kavarna", "bistro", "vinarna", "na", "u", "the" };
+
+        /// <summary>„U Peťky“ ~ „Hospoda U Petky“ ~ „Peťka“: bez diakritiky, bez slov hospoda/u/na…, pak shoda nebo obsahuje.</summary>
+        internal static bool SimilarName(string? a, string? b)
+        {
+            static string N(string? s)
+            {
+                var t = new string((s ?? "").Normalize(System.Text.NormalizationForm.FormD)
+                    .Where(ch => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    .Select(ch => char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ').ToArray());
+                return string.Join(" ", t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !NameNoise.Contains(w)));
+            }
+            var x = N(a); var y = N(b);
+            if (x.Length < 3 || y.Length < 3) return x.Length > 0 && x == y;
+            if (x == y || x.Contains(y) || y.Contains(x)) return true;
+            // překlep: liší se max. o 2 znaky (u delších názvů)
+            return Math.Min(x.Length, y.Length) >= 6 && Levenshtein(x, y) <= 2;
+        }
+
+        private static int Levenshtein(string s, string t)
+        {
+            var d = new int[t.Length + 1];
+            for (var j = 0; j <= t.Length; j++) d[j] = j;
+            for (var i = 1; i <= s.Length; i++)
+            {
+                var prev = d[0]; d[0] = i;
+                for (var j = 1; j <= t.Length; j++)
+                {
+                    var tmp = d[j];
+                    d[j] = Math.Min(Math.Min(d[j] + 1, d[j - 1] + 1), prev + (s[i - 1] == t[j - 1] ? 0 : 1));
+                    prev = tmp;
+                }
+            }
+            return d[t.Length];
+        }
 
         /// <summary>Otevřené podniky do maxMeters od nejbližšího (OSM i přidané).</summary>
         public static List<(PubInfo Pub, double Meters)> Around(double lat, double lon, double maxMeters, int count)
         {
             var list = PubCatalog.Around(lat, lon, maxMeters, count * 2);
             if (_overlay != null)
-                list.AddRange(_overlay.Values.Where(o => o.Custom != null).Select(o => (o.Custom!, PubCatalog.DistanceMeters(lat, lon, o.Custom!.Lat, o.Custom!.Lon)))
+                list.AddRange(_overlay.Values.Where(o => o.Custom != null && AliasOf(o.Custom.Id) == null).Select(o => (o.Custom!, PubCatalog.DistanceMeters(lat, lon, o.Custom!.Lat, o.Custom!.Lon)))
                     .Where(x => x.Item2 <= maxMeters));
             return list.Where(x => !IsClosed(x.Pub)).GroupBy(x => x.Pub.Id).Select(g => g.First())
                 .OrderBy(x => x.Meters).Take(count).ToList();
@@ -169,7 +251,7 @@ namespace Dezolati.Services
             var bestDist = maxMeters;
             var candidates = new List<PubInfo>();
             if (PubCatalog.Nearest(lat, lon, maxMeters) is { } osm) candidates.Add(osm);
-            if (_overlay != null) candidates.AddRange(_overlay.Values.Where(o => o.Custom != null).Select(o => o.Custom!));
+            if (_overlay != null) candidates.AddRange(_overlay.Values.Where(o => o.Custom != null && AliasOf(o.Custom.Id) == null).Select(o => o.Custom!));
             foreach (var p in candidates)
             {
                 if (IsClosed(p)) continue;

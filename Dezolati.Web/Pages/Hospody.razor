@@ -227,6 +227,7 @@
         {
             await PubCatalog.GetAsync();            // spustí i stažení katalogu (na pozadí)
             await PubService.LoadOverlayAsync();     // opravené názvy, zavřené a přidané podniky
+            _ = Favorites.CleanupAsync();            // smazané / spojené s OSM z oblíbených pryč (zapíše jen při změně)
             await PushPubsAsync();
             loadingText = null;
             StateHasChanged();

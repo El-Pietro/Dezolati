@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- tlačítko +1: pastelka – světle šedé, při ťuknutí tmavší -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle"><solid android:color="#C9C3AC" /><corners android:radius="8dp" /></shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle"><solid android:color="#E3DEC8" /><corners android:radius="8dp" />
+            <stroke android:width="1dp" android:color="#BDB59A" /></shape>
+    </item>
+</selector>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget „Lístek“: nahoře obrázek lístku (čárky kreslí ListekWidget.Render), dole 4 tlačítka +1 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_papir"
+    android:padding="6dp">
+
+    <ImageView
+        android:id="@+id/widget_listek"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scaleType="fitStart"
+        android:contentDescription="Dnešní lístek" />
+
+    <!-- „Zapsáno 🍺 · Zpět“ na pár vteřin po zápisu -->
+    <LinearLayout
+        android:id="@+id/widget_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/widget_status_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="#16237E"
+            android:textSize="14sp" />
+        <TextView
+            android:id="@+id/widget_zpet"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="10dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="Zpět"
+            android:textColor="#8B2E1E"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="4dp">
+        <TextView android:id="@+id/widget_pivo" style="@style/WidgetTlacitko" android:text="🍺" />
+        <TextView android:id="@+id/widget_vino" style="@style/WidgetTlacitko" android:text="🍷" />
+        <TextView android:id="@+id/widget_panak" style="@style/WidgetTlacitko" android:text="🥃" />
+        <TextView android:id="@+id/widget_michacka" style="@style/WidgetTlacitko" android:text="🍹" />
+    </LinearLayout>
+</LinearLayout>

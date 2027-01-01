@@ -4,7 +4,7 @@
 
 function dzTarget(type, d) {
     if (type === 'invite' && d && d.inviteId) return 'pozvanky';
-    return ['drink', 'cheer', 'friend', 'invite'].includes(type) ? 'pratele' : '';
+    return ['drink', 'cheer', 'friend', 'invite', 'suchy'].includes(type) ? 'pratele' : '';
 }
 
 self.addEventListener('push', event => {
@@ -64,13 +64,29 @@ self.addEventListener('push', event => {
                 opts.body = merged.map(x => x.line).reverse().join('\n');
             }
         }
+        // připomínka „už X minut nic?“ (functions webReminder): jedna, další ji přepíše; tlačítka umí jen Android/PC
+        if (type === 'reminder') {
+            const kind = d.kind || 'pivo';
+            opts.tag = 'pripominka';
+            opts.renotify = true;
+            opts.data.url = '?pripominka=otevrit';
+            opts.data.plus = '?pripominka=' + kind;
+            opts.data.stop = '?pripominka=konec';
+            opts.actions = [
+                { action: 'plus', title: kind === 'vino' ? '+1 víno' : kind === 'panak' ? '+1 panák' : '+1 pivo' },
+                { action: 'stop', title: 'Dneska končím' }
+            ];
+        }
+
         await self.registration.showNotification(title, opts);
     })());
 });
 
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-    const url = new URL((event.notification.data && event.notification.data.url) || '', self.registration.scope).href;
+    const data = event.notification.data || {};
+    const target = (event.action && data[event.action]) || data.url || '';   // tlačítko připomínky má vlastní adresu
+    const url = new URL(target, self.registration.scope).href;
     event.waitUntil((async () => {
         const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const w of wins) {

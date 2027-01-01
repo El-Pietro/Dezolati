@@ -50,6 +50,22 @@
         }
 
         <div class="section-head" style="margin-top:6px;cursor:default">
+            <div class="field-label" style="margin:0">Připomínat, když nic nezapíšu:</div>
+            <button class="link" @onclick="@(() => Info("reminder"))">(info)</button>
+        </div>
+        <div class="grid4">
+            @foreach (var (min, label) in new[] { (0, "Vyp"), (20, "20 min"), (30, "30 min"), (60, "60 min") })
+            {
+                var m = min;
+                <Chip Text="@label" Selected="@(Reminders.Minutes == m)" OnClick="@(() => Reminders.Minutes = m)" />
+            }
+        </div>
+        @if (Reminders.Minutes > 0 && pushState != WebPush.State.On)
+        {
+            <div class="small" style="margin-top:4px">Připomínky chodí jako oznámení – zapni je výš („Oznámení od kámošů“).</div>
+        }
+
+        <div class="section-head" style="margin-top:6px;cursor:default">
             <div class="field-label" style="margin:0">Poznávat hospodu podle polohy:</div>
             <button class="link" @onclick="@(() => Info("detect"))">(info)</button>
         </div>
@@ -68,6 +84,13 @@
             <Chip Text="I kde" Selected="@(shareLevel == 2)" OnClick="@(() => SetShare(2))" />
             <Chip Text="Že piju" Selected="@(shareLevel == 1)" OnClick="@(() => SetShare(1))" />
             <Chip Text="Nehlásit" Selected="@(shareLevel == 0)" OnClick="@(() => SetShare(0))" />
+        </div>
+
+        @* celkové statistiky appky: být v žebříčcích jménem (Users.GlobalHide) *@
+        <div class="field-label" style="margin-top:6px">Ukazovat mě v celkových žebříčcích:</div>
+        <div class="grid2">
+            <Chip Text="Ano" Selected="@(UserSession.Profile?.GlobalHide != true)" OnClick="@(() => SetGlobalHide(false))" />
+            <Chip Text="Ne" Selected="@(UserSession.Profile?.GlobalHide == true)" OnClick="@(() => SetGlobalHide(true))" />
         </div>
 
         <div class="section-head" style="margin-top:6px;cursor:default">
@@ -129,7 +152,6 @@
 
         <div class="small center" style="margin-top:18px">Dezoláti @AppInfo.Current.VersionString</div>
         <PencilButton Text="Co je nového" Variant="PencilVariant.Secondary" Small="true" OnClick="@(() => Nav.NavigateTo("novinky"))" />
-        <div class="small soft center">Na webu nejsou připomínky „nezapomněl jsi zapsat?“. Ty jsou v appce pro Android.</div>
         @if (Events.IsAdmin)
         {
             @* jen pro správce: event v předstihu (náhled vzhledu a map; odznaky server před začátkem nepočítá) *@
@@ -147,6 +169,8 @@
             </div>
             <div class="small soft">@EventInfo</div>
             <PencilButton Text="Načíst event znovu" Variant="PencilVariant.Secondary" Small="true" OnClick="@(() => SetPreview(Events.Preview, reload: true))" />
+            @* jednorázově: celkové statistiky appky od 1. 10. 2026 *@
+            <PencilButton Text="Přepočítat celkové statistiky" Variant="PencilVariant.Secondary" Small="true" OnClick="BackfillGlobal" />
             @* jednorázově: společné večery ze starých zápisů (Nejlepší přátelé) *@
             <PencilButton Text="Dopočítat společné večery" Variant="PencilVariant.Secondary" Small="true" OnClick="BackfillTogether" />
         }
@@ -360,6 +384,9 @@
                 "I kde – i hospoda / doma / venku (podle polohy při zápisu).\n" +
                 "Že piju – jen „X si právě dal pivo“.\n" +
                 "Nehlásit – kámošům nic nepřijde a mezi pijícími nebudeš.\n\nPlatí pro appku i web."),
+            "reminder" => ("Připomínky",
+                "Když po zápisu X minut nic nezapíšeš, přijde oznámení „Už 30 minut nic?“. Další zápis připomínku posune, po 6:00 už nic nechodí. " +
+                "V oznámení je „+1“ a „Dneska končím“ (na iPhonu tlačítka nejsou – ťuknutí otevře lístek). Platí jen v tomhle prohlížeči a jen se zapnutými oznámeními."),
             "detect" => ("Poznávat hospodu",
                 "Při zápisu se podívá, jestli jsi do 60 m od hospody (nebo doma). Uvidíš to na lístku a ve statistikách „kde nejčastěji piješ“ – ty vidí i kámoši. Poloha se nikam neukládá. Platí jen v tomhle prohlížeči.\n\n" +
                 "Ručně – když ti v hospodě lítá poloha: podle GPS se místo neurčuje. Ťukni na lístku na „📍“ a vyber hospodu (i na mapě). Platí celý večer."),
@@ -528,5 +555,26 @@
             catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
         }
         await Note.AlertAsync("Společné večery", msg);
+    }
+
+    private async Task SetGlobalHide(bool hide)
+    {
+        if (UserSession.Profile is not { } p || AuthSession.Uid is not string uid || p.GlobalHide == hide) return;
+        p.GlobalHide = hide;
+        try { await new FirestoreService().SetGlobalHide(uid, hide); }
+        catch (Exception ex) { await Note.AlertAsync("Chyba", Net.IsNetworkError(ex) ? "Bez signálu to nepůjde." : ex.Message); }
+    }
+
+    private async Task BackfillGlobal()
+    {
+        if (!await Note.ConfirmAsync("Celkové statistiky", "Spočítá celkové statistiky znovu od 1. 10. 2026 ze všech denních součtů.", "Přepočítat"))
+            return;
+        string msg;
+        using (Note.Busy("Celkové statistiky", "Počítám…"))
+        {
+            try { msg = await GlobalStats.BackfillAsync(); }
+            catch (Exception ex) { msg = "Nepovedlo se: " + ex.Message; }
+        }
+        await Note.AlertAsync("Celkové statistiky", msg);
     }
 }

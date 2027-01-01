@@ -34,6 +34,12 @@ namespace Dezolati
 #endif
 
 #if ANDROID
+            Sound.Player = Dezolati.Droid.PushAndroid.PlaySound;
+            WidgetHook.Refresh = () => Dezolati.Droid.Widgety.UpdateAll(global::Android.App.Application.Context);
+            // kanály oznámení hned po spuštění (jinak je v nastavení telefonu nevidíš, dokud nepřijde první oznámení)
+            try { Dezolati.Droid.PushAndroid.EnsureChannel(); Dezolati.Droid.PushAndroid.EnsureCheersChannel(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Kanály: {ex.Message}"); }
+
             // připomínky: každý druh pití má svou kategorii s tlačítky „+1 …“ a „Dneska končím“
             builder.UseLocalNotification(config =>
             {

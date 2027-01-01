@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listek_widget_popis">Dnešní čárky a rychlý zápis +1</string>
+    <string name="mini_widget_popis">Jedno pivo +1 a kolik jich dnes bylo</string>
+    <string name="tlacitka_widget_popis">🍺 🍷 🥃 🍹 +1 s dnešním počtem</string>
+    <string name="promile_widget_popis">Promile, kdy budeš střízlivý a poslední zápis</string>
+    <string name="suchy_widget_popis">Suchý únor: kolikátý den držíš</string>
+    <string name="pijou_widget_popis">Kdo z kámošů teď pije (z oznámení)</string>
+    <style name="WidgetTlacitko">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginEnd">2dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:background">@drawable/widget_tlacitko</item>
+    </style>
+    <style name="WidgetTlacitkoVysoke" parent="WidgetTlacitko">
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textColor">#16237E</item>
+    </style>
+</resources>

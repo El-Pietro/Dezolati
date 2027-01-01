@@ -167,6 +167,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .mt12 { margin-top: 12px; }
+.row-between { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .mt24 { margin-top: 24px; }
 
 /* ---------------- vstupy ---------------- */

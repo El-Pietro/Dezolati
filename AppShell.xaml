@@ -31,6 +31,10 @@
         ContentTemplate="{DataTemplate pages:Friends}"
         Route="Friends" />
     <ShellContent
+        Title="Celkové statistiky"
+        ContentTemplate="{DataTemplate pages:Celkove}"
+        Route="Celkove" />
+    <ShellContent
         Title="Sedíme spolu"
         ContentTemplate="{DataTemplate pages:Spolu}"
         Route="Spolu" />

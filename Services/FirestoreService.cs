@@ -55,6 +55,10 @@ namespace Dezolati.Services
             return FirestoreRest.PatchAsync($"Users/{userId}", fields);
         }
 
+        /// <summary>Celkové žebříčky appky: ukazovat mě jménem? (hned do profilu, platí pro appku i web)</summary>
+        public Task SetGlobalHide(string userId, bool hide) =>
+            FirestoreRest.PatchAsync($"Users/{userId}", new() { ["GlobalHide"] = hide });
+
         public Task UpdateUserData(string userId, UserModel user) =>
             FirestoreRest.PatchAsync($"Users/{userId}", new()
             {
@@ -62,8 +66,7 @@ namespace Dezolati.Services
                 ["Name"] = user.Name,
                 ["Nickname"] = user.Nickname,
                 ["Gender"] = user.Gender,
-                ["DrinkerType"] = user.DrinkerType,
-                ["Email"] = user.Email
+                ["DrinkerType"] = user.DrinkerType
             });
 
         /// <summary>Založí profil v Users, pokud ještě neexistuje (bez něj tě kámoši nenajdou).</summary>
@@ -75,7 +78,6 @@ namespace Dezolati.Services
             await FirestoreRest.PatchAsync($"Users/{userId}", new()
             {
                 ["UserId"] = userId,
-                ["Email"] = email,
                 ["Nickname"] = nickname,
                 ["Name"] = nickname,
                 ["SchemaVersion"] = Migration.Version
@@ -191,7 +193,8 @@ namespace Dezolati.Services
                 ShareDrink: PushService.ShareDrink, PubLat: place.Lat, PubLon: place.Lon,
                 PromileSet: true, PromileValue: SharedPromile(userId),
                 Michacky: michacky, PanakDruh: panaky > 0 ? druh.Key : null,
-                TrhId: trhId, EvLat: evLat, EvLon: evLon, AkceId: akceId));
+                TrhId: trhId, EvLat: evLat, EvLon: evLon, AkceId: akceId,
+                Remind: Reminders.ServerMinutes(day, fromReminder)));
             if (PushService.DetectPub && place.Place != null)
                 PushService.RememberPlace(userId, day, place);   // pro lístek: „📍 U Peťky“
             Advent.OnDrink(Events.Iso(day), panaky, Badges.Cached(userId));   // adventní kalendář: okýnko hned, server potvrdí
@@ -454,8 +457,12 @@ namespace Dezolati.Services
                     lastAt == null ? null : DateTime.Parse(lastAt, CultureInfo.InvariantCulture,
                         DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal)));
             }
+            // přidaný podnik spojený s OSM (PubService.AliasOf) se sečte s tím z OSM
+            list = list.GroupBy(p => PubService.AliasOf(p.PubId) ?? p.PubId).Select(g => g.Count() == 1 ? g.First() with { PubId = g.Key } :
+                new PubStat(g.Key, g.FirstOrDefault(x => x.PubId == g.Key)?.Name ?? g.First().Name, g.Sum(x => x.Count), g.Sum(x => x.Visits),
+                    g.Sum(x => x.Kc), g.Max(x => x.LastAt))).ToList();
             return list.Where(p => p.Count > 0)
-                .OrderByDescending(p => p.Count).ThenByDescending(p => p.LastAt).ToList();
+                .OrderByDescending(p => p.Visits).ThenByDescending(p => p.Count).ThenByDescending(p => p.LastAt).ToList();
         }
 
         /// <summary>
@@ -506,7 +513,7 @@ namespace Dezolati.Services
             });
 
             return pubs.Select(kv => new PubStat(kv.Key, kv.Value.Name, kv.Value.Count, kv.Value.Days.Count, kv.Value.Kc, kv.Value.Last))
-                .OrderByDescending(p => p.Count).ThenByDescending(p => p.LastAt).ToList();
+                .OrderByDescending(p => p.Visits).ThenByDescending(p => p.Count).ThenByDescending(p => p.LastAt).ToList();
         }
 
         // ================= Útrata – zpětný odhad =================
@@ -690,13 +697,13 @@ namespace Dezolati.Services
             Nickname = d.Str("Nickname"),
             Gender = d.Str("Gender"),
             DrinkerType = d.Str("DrinkerType"),
-            Email = d.Str("Email"),
             NotifyFriends = d.Fields["NotifyFriends"]?["booleanValue"]?.GetValue<bool>() ?? true,
             SharePub = d.Fields["SharePub"]?["booleanValue"]?.GetValue<bool>() ?? false,
             // starší profily úroveň nemají: výchozí 2 (vše zapnuté, kdo nechce, vypne)
             ShareLevel = d.Has("ShareLevel") ? (int)Math.Clamp(d.Int("ShareLevel"), 0, 2) : 2,
             FavoritePubs = ParseFavorites(d),
-            MaskFor = d.StrArray("MaskFor")
+            MaskFor = d.StrArray("MaskFor"),
+            GlobalHide = d.Fields["GlobalHide"]?["booleanValue"]?.GetValue<bool>() ?? false
         };
 
         /// <summary>FavoritePubs: mapa id → { Name, Kind, Lat, Lon }.</summary>

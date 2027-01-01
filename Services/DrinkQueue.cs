@@ -29,7 +29,8 @@ namespace Dezolati.Services
         string? TrhId = null,          // event: vánoční trh poznaný v telefonu (Services/Events.cs)
         double? EvLat = null,          // event: poloha zaokrouhlená na 0,001° (~100 m) – zpětné odznaky, vidí jen server
         double? EvLon = null,
-        string? AkceId = null);        // akce u kámoše, na které právě jsem (Services/Akce.cs) – server přičte pivo na akční lístek
+        string? AkceId = null,         // akce u kámoše, na které právě jsem (Services/Akce.cs) – server přičte pivo na akční lístek
+        int Remind = 0);               // web: připomínka za X minut (naplánuje ji server, functions webReminder), jinak 0
 
     /// <summary>
     /// Fronta zápisů v telefonu. Každý zápis jde nejdřív sem a hned se zkusí odeslat.
@@ -92,6 +93,7 @@ namespace Dezolati.Services
                 items.Add(item);
                 Save(uid, items);
             }
+            WidgetHook.Changed();   // widget na ploše ukáže zápis hned (i bez signálu)
         }
 
         private static PendingDrink? Peek(string uid)
@@ -197,20 +199,13 @@ namespace Dezolati.Services
                     ["TrhId"] = d.TrhId,
                     ["EvLat"] = d.EvLat,
                     ["EvLon"] = d.EvLon,
-                    ["Akce"] = d.AkceId
+                    ["Akce"] = d.AkceId,
+                    ["Remind"] = d.Remind > 0 ? d.Remind : null
                 }, mustNotExist: true),
 
                 // 2) denní součet – atomicky přičíst (u škrtnutí odečíst)
-                FirestoreRest.SetWrite($"DailyDrinks/{FirestoreService.DailyId(uid, d.Day)}",
-                    new()
-                    {
-                        ["UserId"] = uid,
-                        ["Date"] = key,
-                        ["Day"] = iso,
-                        ["UpdatedAt"] = d.At
-                    },
-                    mask: new[] { "UserId", "Date", "Day", "UpdatedAt" },
-                    increments: DailyIncrements(d))
+                //    + pro celkové statistiky appky (functions globalRollup): hodina, hospoda, jestli být v žebříčcích
+                DailyWrite(uid, d, key, iso)
             };
 
             // 3) poslední drink kvůli 3h pauze (škrtnutí ho neposouvá)
@@ -285,6 +280,31 @@ namespace Dezolati.Services
         }
 
         /// <summary>Přičtení do denního součtu: kousky, útrata, místo.</summary>
+        private static JsonObject DailyWrite(string uid, PendingDrink d, string key, string iso)
+        {
+            var fields = new Dictionary<string, object?>
+            {
+                ["UserId"] = uid,
+                ["Date"] = key,
+                ["Day"] = iso,
+                ["UpdatedAt"] = d.At
+            };
+            var mask = new List<string> { "UserId", "Date", "Day", "UpdatedAt" };
+            if (!d.Correction)
+            {
+                // v žebříčcích jménem jen ten, kdo hlásí pití, nemá tajný režim a nevypnul to v Nastavení
+                var p = UserSession.Profile;
+                fields["G"] = d.ShareDrink && p?.GlobalHide != true && (p?.MaskFor.Count ?? 0) == 0;
+                mask.Add("G");
+                if (d.PubId != null && d.PubName != null)
+                {
+                    fields["PubN"] = new Dictionary<string, object?> { [d.PubId] = d.PubName };
+                    mask.Add($"PubN.{FieldSegment(d.PubId)}");
+                }
+            }
+            return FirestoreRest.SetWrite($"DailyDrinks/{FirestoreService.DailyId(uid, d.Day)}", fields, mask: mask, increments: DailyIncrements(d));
+        }
+
         private static Dictionary<string, long> DailyIncrements(PendingDrink d)
         {
             var total = d.Pivo + d.Vino + d.Panaky + d.Michacky;
@@ -305,6 +325,9 @@ namespace Dezolati.Services
             inc["PlacePub"] = d.Place == Services.Place.Pub ? total : 0;
             inc["PlaceHome"] = d.Place == Services.Place.Home ? total : 0;
             inc["PlaceOther"] = d.Place == Services.Place.Other ? total : 0;
+            // celkové statistiky: v kolik se pilo (místní hodina) a kde (škrtnutí hodinu nezná → jen hospodu)
+            if (!d.Correction && total > 0) inc[$"H.h{d.At.ToLocalTime().Hour:00}"] = total;
+            if (d.PubId != null && total != 0) inc[$"Pub.{FieldSegment(d.PubId)}"] = total;
             return inc;
         }
 

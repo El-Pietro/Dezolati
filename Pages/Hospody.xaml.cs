@@ -243,8 +243,8 @@ public partial class Hospody : ContentPage, IQueryAttributable
 
     private const string UserAgent = "Dezolati/2.2 (cz.elpietro.dezolati)";
     private const string KeyAerial = "map_aerial";
-    private static readonly GlobalSphericalMercator CuzkSchema = new("image/jpeg", YAxis.OSM, 0, 20, "ortofoto");
-    // ČR (zhruba) ve Spherical Mercator – uvnitř ortofoto ČÚZK, venku Esri
+    private static readonly GlobalSphericalMercator CuzkSchema = new("image/png", YAxis.OSM, 0, 20, "ortofoto");
+    // ČR (zhruba) ve Spherical Mercator – ortofoto se zapíná, jen když je ČR aspoň kouskem na obrazovce
     private static readonly (double MinX, double MinY, double MaxX, double MaxY) CzBox = MercatorBox(12.09, 48.55, 18.87, 51.06);
 
     private static (double, double, double, double) MercatorBox(double lon1, double lat1, double lon2, double lat2)
@@ -275,19 +275,24 @@ public partial class Hospody : ContentPage, IQueryAttributable
         mapControl?.Map.RefreshData();
     }
 
-    /// <summary>Střed mapy v ČR → ortofoto ČÚZK (ostřejší), jinde Esri World Imagery.</summary>
+    /// <summary>
+    /// Letecká: Esri World Imagery všude a přes ni průhledné ortofoto ČÚZK (ostřejší, jen ČR – za hranicí prosvitne Esri).
+    /// ČÚZK se zapne, jen když je ČR aspoň kouskem na obrazovce.
+    /// </summary>
     private void UpdateAerialCoverage()
     {
         if (cuzkPhoto == null || esriImagery == null) return;
-        var inCz = true;
+        var czVisible = true;
         if (mapControl?.Map.Navigator.Viewport is { } vp)
-            inCz = vp.CenterX >= CzBox.MinX && vp.CenterX <= CzBox.MaxX && vp.CenterY >= CzBox.MinY && vp.CenterY <= CzBox.MaxY;
-        var cz = aerial && inCz;
-        var esri = aerial && !inCz;
+        {
+            var e = vp.ToExtent();
+            czVisible = e.MinX <= CzBox.MaxX && e.MaxX >= CzBox.MinX && e.MinY <= CzBox.MaxY && e.MaxY >= CzBox.MinY;
+        }
+        var cz = aerial && czVisible;
         if (cuzkPhoto.Enabled != cz) cuzkPhoto.Enabled = cz;
-        if (esriImagery.Enabled != esri) esriImagery.Enabled = esri;
+        if (esriImagery.Enabled != aerial) esriImagery.Enabled = aerial;
         var text = !aerial ? "© přispěvatelé OpenStreetMap"
-            : cz ? "© ČÚZK (CC BY 4.0) · popisky © Esri" : "© Esri, Maxar, Earthstar Geographics";
+            : cz ? "© ČÚZK (CC BY 4.0) · © Esri, Maxar" : "© Esri, Maxar, Earthstar Geographics";
         if (MainThread.IsMainThread) AttributionLabel.Text = text;
         else MainThread.BeginInvokeOnMainThread(() => AttributionLabel.Text = text);
     }
@@ -297,11 +302,11 @@ public partial class Hospody : ContentPage, IQueryAttributable
         var map = new Mapsui.Map();
         osmTiles = OpenStreetMap.CreateTileLayer(UserAgent);
         map.Layers.Add(osmTiles);
-        // letecká: v ČR ortofoto ČÚZK (WMS), jinde Esri World Imagery; přes to popisky silnic a míst (Esri)
+        // letecká: Esri World Imagery, přes ni průhledné ortofoto ČÚZK (WMS); navrch popisky silnic a míst (Esri)
         esriImagery = EsriLayer("World_Imagery", "Esri letecká");
         cuzkPhoto = new TileLayer(new HttpTileSource(CuzkSchema,
             new WmscRequest(new Uri("https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer"), CuzkSchema,
-                new[] { "0" }, new[] { "" }, new Dictionary<string, string> { ["TRANSPARENT"] = "false" }, "1.1.1"),
+                new[] { "0" }, new[] { "" }, new Dictionary<string, string> { ["TRANSPARENT"] = "true" }, "1.1.1"),
             "ČÚZK ortofoto", userAgent: UserAgent)) { Name = "ČÚZK ortofoto", Enabled = false };
         esriRoads = EsriLayer("Reference/World_Transportation", "Esri silnice");
         esriPlaces = EsriLayer("Reference/World_Boundaries_and_Places", "Esri místa");
@@ -362,6 +367,7 @@ public partial class Hospody : ContentPage, IQueryAttributable
         {
             var pubs = await PubCatalog.GetAsync();   // co už je v telefonu
             await PubService.LoadOverlayAsync();       // opravené názvy, zavřené a přidané podniky
+            _ = Favorites.CleanupAsync();              // smazané / spojené s OSM z oblíbených pryč (zapíše jen při změně)
             ShowPubs(pubs);
             loaded = true;
             LoadingBox.IsVisible = false;

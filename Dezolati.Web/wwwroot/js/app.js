@@ -9,12 +9,80 @@ window.dz = (function () {
     }
 
     return {
+        // ---- obrázek ke sdílení (ročenka): řádky [text, styl 0 nadpis / 1 karta / 2 text / 3 patička] → PNG ----
+        // vrací "shared" | "downloaded" | "" (nepovedlo se → C# pošle text)
+        shareImage: async function (lines, fileName, title) {
+            try {
+                try { await Promise.all([document.fonts.load('44px Caveat'), document.fonts.load('56px CaveatBold')]); } catch (e) { }
+                var W = 1080, PAD = 70, maxW = W - 2 * PAD;
+                var st = {
+                    0: { f: '78px CaveatBold, Caveat, cursive', c: '#1E1E2A', gap: 40, center: true },
+                    1: { f: '56px CaveatBold, Caveat, cursive', c: '#6B3E1E', gap: 36 },
+                    2: { f: '44px Caveat, cursive', c: '#1E1E2A', gap: 10 },
+                    3: { f: '34px Caveat, cursive', c: '#8A8A7A', gap: 40, center: true }
+                };
+                var cv = document.createElement('canvas'), g = cv.getContext('2d');
+                // zalomení slov
+                var rows = [];
+                lines.forEach(function (l) {
+                    var s = st[l[1]] || st[2]; g.font = s.f;
+                    var size = parseInt(s.f, 10), words = String(l[0] || ' ').split(' '), cur = '';
+                    var out = [];
+                    words.forEach(function (w) {
+                        var t = cur ? cur + ' ' + w : w;
+                        if (g.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t;
+                    });
+                    out.push(cur);
+                    var top = (l[1] === 1 && rows.length > 1) ? 34 : 0;   // mezera před další kartou
+                    out.forEach(function (t, i) { rows.push({ t: t, s: s, h: size * 1.25, gap: i === out.length - 1 ? s.gap : 0, top: i === 0 ? top : 0 }); });
+                });
+                var H = PAD * 2 + rows.reduce(function (a, r) { return a + r.top + r.h + r.gap; }, 0);
+                cv.width = W; cv.height = Math.ceil(H);
+                g = cv.getContext('2d');
+                g.fillStyle = '#3B2314'; g.fillRect(0, 0, W, cv.height);
+                g.fillStyle = '#F5F5DC';
+                if (g.roundRect) { g.beginPath(); g.roundRect(24, 24, W - 48, cv.height - 48, 18); g.fill(); } else g.fillRect(24, 24, W - 48, cv.height - 48);
+                var y = PAD;
+                g.textBaseline = 'top';
+                rows.forEach(function (r) {
+                    y += r.top;
+                    g.font = r.s.f; g.fillStyle = r.s.c;
+                    g.textAlign = r.s.center ? 'center' : 'left';
+                    g.fillText(r.t, r.s.center ? W / 2 : PAD, y);
+                    y += r.h + r.gap;
+                });
+                var blob = await new Promise(function (res) { cv.toBlob(res, 'image/png'); });
+                if (!blob) return '';
+                var file = new File([blob], fileName, { type: 'image/png' });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    try { await navigator.share({ files: [file], title: title }); return 'shared'; }
+                    catch (e) { if (e && e.name === 'AbortError') return 'shared'; }
+                }
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(blob); a.download = fileName;
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+                return 'downloaded';
+            } catch (e) { return ''; }
+        },
+
+        // ---- krátký zvuk (připíjení); prohlížeč ho pustí jen po ťuknutí uživatele ----
+        playSound: function (name) {
+            safe(function () {
+                var a = new Audio('sounds/' + name + '.mp3');
+                var p = a.play();
+                if (p && p.catch) p.catch(function () { });
+            });
+        },
+
         // ---- sdílení odkazu (akce): systémové sdílení, jinak schránka. Vrací "shared" | "copied" | "" ----
         share: async function (title, text, url) {
             try {
-                if (navigator.share) { await navigator.share({ title: title, text: text, url: url }); return 'shared'; }
+                var data = { title: title, text: text };
+                if (url) data.url = url;
+                if (navigator.share) { await navigator.share(data); return 'shared'; }
             } catch (e) { if (e && e.name === 'AbortError') return ''; }
-            try { await navigator.clipboard.writeText(text + ' ' + url); return 'copied'; } catch (e) { return ''; }
+            try { await navigator.clipboard.writeText(url ? text + ' ' + url : text); return 'copied'; } catch (e) { return ''; }
         },
         // ---- úložiště (Preferences v appce) ----
         storageAll: function () {
