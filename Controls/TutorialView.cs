@@ -29,6 +29,8 @@ public static class TutorialView
             "widget" => WidgetPreview(),
             "misc16" => Misc16(),
             "zabavy" => ZabavyPreview(),
+            "akce" => AkcePreview(),
+            "global" => GlobalPreview(),
             _ => ListekPreview()
         };
         // náhled jako výstřižek papíru
@@ -74,10 +76,10 @@ public static class TutorialView
         head.Spans.Add(new Span { Text = "  (i ty)", FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Res<Color>("InkSoft") });
         stack.Add(new Label { FormattedText = head });
         stack.Add(Small("dohromady 11 piv, 3 panáky"));
-        stack.Add(Line("🍺 Denda", "před 20 min"));
-        stack.Add(Line("🥃 Figo", "před 5 min"));
+        stack.Add(Line("🍺 Ondrášek", "před 20 min"));
+        stack.Add(Line("🥃 Novas", "před 5 min"));
         stack.Add(new Label { Text = "Teď nepijí", FontFamily = "Caveat", FontSize = Font("FontLabel"), TextColor = Res<Color>("InkSoft"), Margin = new Thickness(0, 6, 0, 0) });
-        stack.Add(Line("Arthur", null));
+        stack.Add(Line("Kláruš", null));
         return stack;
     }
 
@@ -86,10 +88,10 @@ public static class TutorialView
         var stack = new VerticalStackLayout { Spacing = 2 };
         var t = new FormattedString();
         t.Spans.Add(new Span { Text = "🏆 Nejvíc piješ s: ", FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Res<Color>("InkSoft") });
-        t.Spans.Add(new Span { Text = "Denda 14 · Figo 9 · Bílas 6", FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Res<Color>("Ink") });
+        t.Spans.Add(new Span { Text = "Ondrášek 14 · Novas 9 · Bílas 6", FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Res<Color>("Ink") });
         stack.Add(new Label { FormattedText = t, Padding = new Thickness(3, 0, 12, 0) });
-        stack.Add(Line("🥇 Denda", "14 večerů"));
-        stack.Add(Line("🥈 Figo", "9 večerů"));
+        stack.Add(Line("🥇 Ondrášek", "14 večerů"));
+        stack.Add(Line("🥈 Novas", "9 večerů"));
         stack.Add(Line("🥉 Bílas", "6 večerů"));
         return stack;
     }
@@ -119,58 +121,167 @@ public static class TutorialView
     {
         var stack = new VerticalStackLayout { Spacing = 0 };
         stack.Add(Small("🌍 Wien · Salzburg · Bayern… hospody i venku", center: true));
-        stack.Add(Line("1. Denda  ⠿", "podrž a přetáhni"));
-        stack.Add(Line("2. Figo  ⠿", null));
+        stack.Add(Line("1. Ondrášek  ⠿", "podrž a přetáhni"));
+        stack.Add(Line("2. Novas  ⠿", null));
         return stack;
     }
 
-    private static View Suchy()
-    {
-        var stack = new VerticalStackLayout { Spacing = 2 };
-        stack.Add(Small("🏜️ Suchý únor 2027"));
-        stack.Add(Line("Ty", "drží 12 dní"));
-        stack.Add(Line("Denda", "drží 12 dní"));
-        stack.Add(Line("Figo", "💀 vypadl 5. 2."));
-        return stack;
-    }
+    private static readonly Color Wood = Color.FromArgb("#4D2710");
+    private static readonly Color Paper = Color.FromArgb("#F5F5DC");
 
-    private static View RocenkaPreview()
+    private static View AkcePreview()
     {
-        var stack = new VerticalStackLayout { Spacing = 2 };
-        stack.Add(Small("Tvůj rok 2026 🍻", center: true));
-        stack.Add(Line("🍺 48 piv", "🍷 6 vín"));
-        stack.Add(Line("Hospoda roku", "U Peťky"));
-        stack.Add(Line("Parťák roku", "Denda"));
-        return stack;
-    }
-
-    private static View WidgetPreview()
-    {
-        var stack = new VerticalStackLayout { Spacing = 6 };
-        stack.Add(Line("Dnes", "5 kousků"));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitionCollection(new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star)), ColumnSpacing = 6 };
-        var emojis = new[] { "🍺", "🍷", "🥃", "🍹" };
-        for (var i = 0; i < emojis.Length; i++) grid.Add(Chip(emojis[i], false), i, 0);
-        stack.Add(grid);
+        var bar = new Grid { ColumnSpacing = 4, Padding = 5, BackgroundColor = Wood };
+        var names = new[] { "Hospody", "Hry", "Akce", "Přátelé" };
+        for (var i = 0; i < 4; i++)
+        {
+            bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var on = i == 2;
+            var cell = new Grid();
+            cell.Add(new Border
+            {
+                Stroke = Paper, StrokeThickness = on ? 2.5 : 1.5, StrokeShape = new RoundRectangle { CornerRadius = 6 },
+                BackgroundColor = on ? Color.FromArgb("#33F5F5DC") : Colors.Transparent, Opacity = on ? 1 : 0.55,
+                Content = new Label { Text = names[i], FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Paper,
+                                      HorizontalTextAlignment = TextAlignment.Center, Padding = new Thickness(0, 2) }
+            });
+            if (on) cell.Add(new Border
+            {
+                BackgroundColor = Color.FromArgb("#B23A2B"), StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 8 },
+                HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0, -9, -4, 0), Padding = new Thickness(5, 0),
+                Content = new Label { Text = "nové", FontSize = 11, TextColor = Colors.White }
+            });
+            bar.Add(cell, i, 0);
+        }
+        var stack = new VerticalStackLayout { Spacing = 1 };
+        stack.Add(new Border { Content = bar, StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 6 }, Margin = new Thickness(0, 8, 0, 2) });
+        stack.Add(Sec("🎸 Zábavy v okolí"));
+        stack.Add(Rich(("Jedovnice", 'b'), (" – ples Bivojanky", 'n'), (" · 17 km", 's')));
+        stack.Add(Sec("🏜️ Suchý únor 2027"));
+        stack.Add(Rich(("Ondrášek – přihlášen · Kláruš – přihlášena", 'n')));
+        stack.Add(Sec("🍻 S kámoši"));
+        stack.Add(Small("Pozvánky do hospody · Akce u kámošů"));
         return stack;
     }
 
     private static View ZabavyPreview()
     {
-        var stack = new VerticalStackLayout { Spacing = 2 };
-        stack.Add(Small("🎸 Zábavy v okolí"));
-        stack.Add(Line("so 23. 1.", "Blansko – Skautský ples"));
-        stack.Add(Line("pá 29. 1.", "Jedovnice – ples SK"));
-        stack.Add(Line("so 30. 1.", "Sloup – farní ples"));
+        var stack = new VerticalStackLayout { Spacing = 0 };
+        stack.Add(Chips(("Víkend", false), ("14 dní", true), ("30 km", false)));
+        stack.Add(Small("pátek 15. 1. · 20:00"));
+        stack.Add(Rich(("Jedovnice", 'u'), (" – ples Bivojanky", 'n')));
+        stack.Add(Small("Arcus · 17 km"));
+        stack.Add(Small("sobota 23. 1. · 20:00"));
+        stack.Add(Rich(("Blansko", 'u'), (" – Skautský ples", 'n')));
+        stack.Add(Small("Akcent · 14 km"));
+        stack.Add(Chips(("📍 Na mapě", true), ("⭐ Uložit na mapu", false)));
         return stack;
+    }
+
+    private static View Suchy()
+    {
+        var stack = new VerticalStackLayout { Spacing = 0 };
+        stack.Add(Sec("🏜️ Suchý únor 2027"));
+        stack.Add(Rich(("Ty – drží 12 dní", 'n')));
+        stack.Add(Rich(("Ondrášek – drží 12 dní", 'n')));
+        stack.Add(Rich(("Kláruš – drží 12 dní", 'n')));
+        stack.Add(Rich(("Novas – 💀 vypadl 5. 2.", 'n')));
+        stack.Add(Small("+ 23 dalších lidí v appce"));
+        var c = Chips(("Jdu do toho 🏜️", true)); c.HorizontalOptions = LayoutOptions.Center;
+        stack.Add(c);
+        return stack;
+    }
+
+    private static View RocenkaPreview()
+    {
+        var card = new VerticalStackLayout { Spacing = 0 };
+        card.Add(new Label { Text = "Tvůj rok 2026", FontFamily = "CaveatBold", FontSize = Font("FontHeading"), TextColor = Res<Color>("Ink"), HorizontalTextAlignment = TextAlignment.Center });
+        card.Add(new Label { Text = "🍺 48 · 🍷 6 · 🥃 11", FontFamily = "Caveat", FontSize = Font("FontBody"), TextColor = Res<Color>("Ink"), HorizontalTextAlignment = TextAlignment.Center });
+        card.Add(Rich(true, ("🏠 Hospoda roku: ", 'n'), ("U Peťky", 'b')));
+        card.Add(Rich(true, ("🤝 Parťák roku: ", 'n'), ("Ondrášek", 'b')));
+        card.Add(Small("Bílas by tohle nedal.", center: true));
+        var stack = new VerticalStackLayout { Spacing = 4 };
+        stack.Add(new Border
+        {
+            Content = card, Stroke = Res<Color>("PencilFaint"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 },
+            StrokeShape = new RoundRectangle { CornerRadius = 8 }, BackgroundColor = Color.FromArgb("#FFFDF0"), Padding = new Thickness(8, 4)
+        });
+        var c = Chips(("📤 Poslat jako obrázek", true)); c.HorizontalOptions = LayoutOptions.Center;
+        stack.Add(c);
+        return stack;
+    }
+
+    private static View WidgetPreview()
+    {
+        var home = new VerticalStackLayout { Spacing = 6, Padding = 8 };
+        var w1 = new VerticalStackLayout { Spacing = 0 };
+        w1.Add(Rich(("Dnes", 'b'), ("  5 kousků · 0,9 ‰", 's')));
+        w1.Add(Chips(("🍺", false), ("🍷", false), ("🥃", false), ("🍹", false)));
+        home.Add(Tile(w1));
+        home.Add(Tile(Rich(("🍻 Pijou: Kláruš 🍺 · ElmoS 🥃", 'n'))));
+        var stack = new VerticalStackLayout { Spacing = 4 };
+        stack.Add(new Border { Content = home, BackgroundColor = Wood, StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 10 } });
+        stack.Add(Small("jen v appce pro Android", center: true));
+        return stack;
+    }
+
+    private static View GlobalPreview()
+    {
+        var stack = new VerticalStackLayout { Spacing = 0 };
+        stack.Add(Chips(("Všichni", true), ("Jen kámoši", false), ("Měsíc", true)));
+        stack.Add(Sec("🏆 Síň slávy"));
+        stack.Add(Rich(("🥇 ElmoS", 'n'), ("  (41 kousků)", 's')));
+        stack.Add(Rich(("🥈 Bílas", 'n'), ("  (33)", 's')));
+        stack.Add(Rich(("🥉 Novas", 'n'), ("  (27)", 's')));
+        stack.Add(Rich(("🍺 Alkoholik dne: ", 'n'), ("Kláruš", 'b')));
+        return stack;
+    }
+
+    private static View Tile(View content) => new Border
+    {
+        Content = content, BackgroundColor = Paper, StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 8 }, Padding = new Thickness(8, 4)
+    };
+
+    private static Label Sec(string text) => new()
+    {
+        Text = text, FontFamily = "Caveat", FontSize = Font("FontLabel"), TextColor = Res<Color>("Ink"), Margin = new Thickness(0, 6, 0, 0), Padding = new Thickness(3, 0, 12, 0)
+    };
+
+    private static Label Rich(params (string Text, char Style)[] parts) => Rich(false, parts);
+
+    /// <summary>n = obyčejně, b = tučně, u = tučně podtržené, s = šedivě menší.</summary>
+    private static Label Rich(bool center, params (string Text, char Style)[] parts)
+    {
+        var f = new FormattedString();
+        foreach (var (text, st) in parts)
+            f.Spans.Add(new Span
+            {
+                Text = text, FontFamily = st is 'b' or 'u' ? "CaveatBold" : "Caveat", FontSize = Font("FontSmall"),
+                TextColor = Res<Color>(st == 's' ? "InkSoft" : "Ink"), TextDecorations = st == 'u' ? TextDecorations.Underline : TextDecorations.None
+            });
+        return new Label { FormattedText = f, Padding = new Thickness(3, 0, 12, 0), HorizontalTextAlignment = center ? TextAlignment.Center : TextAlignment.Start };
+    }
+
+    private static HorizontalStackLayout Chips(params (string Text, bool On)[] chips)
+    {
+        var row = new HorizontalStackLayout { Spacing = 6, Margin = new Thickness(0, 4) };
+        foreach (var (text, on) in chips)
+            row.Add(new Border
+            {
+                Stroke = Res<Color>(on ? "Pencil" : "PencilFaint"), StrokeThickness = 1.5, StrokeShape = new RoundRectangle { CornerRadius = 14 },
+                BackgroundColor = on ? Color.FromArgb("#E9D8BE") : Color.FromArgb("#ECECE0"), Padding = new Thickness(10, 0),
+                Content = new Label { Text = text, FontFamily = "Caveat", FontSize = Font("FontSmall"), TextColor = Res<Color>("Ink"), Padding = new Thickness(2, 0, 8, 0) }
+            });
+        return row;
     }
 
     private static View Misc16()
     {
         var stack = new VerticalStackLayout { Spacing = 0 };
-        stack.Add(Small("🔊 pšš – kámoš si s tebou připíjí", center: true));
-        stack.Add(Line("🏆 U Peťky", "12 návštěv"));
-        stack.Add(Small("⏰ Už 30 minut nic? (i na webu)", center: true));
+        stack.Add(Rich(("🔊 ", 'n'), ("pšš", 'b'), (" – kámoš si s tebou připíjí", 'n')));
+        stack.Add(Rich(("🏆 U Peťky", 'n'), ("  (12 návštěv · 30 kousků)", 's')));
+        stack.Add(Rich(("⏰ Už 30 minut nic?", 'n'), ("  (i na webu)", 's')));
+        stack.Add(Rich(("🔗 Tvoje hospoda + mapa = ", 'n'), ("jedna", 's')));
         return stack;
     }
 

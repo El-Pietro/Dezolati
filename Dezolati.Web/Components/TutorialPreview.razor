@@ -17,15 +17,15 @@
         case "friends":
             <div class="field-label ink-pencil" style="margin:0"><u>U Peťky</u><span class="small soft">&nbsp; (i ty)</span></div>
             <div class="small soft">dohromady 11 piv, 3 panáky</div>
-            <div><span class="heading-inline">🍺 Denda</span><span class="small soft">&nbsp; (před 20 min)</span></div>
-            <div><span class="heading-inline">🥃 Figo</span><span class="small soft">&nbsp; (před 5 min)</span></div>
+            <div><span class="heading-inline">🍺 Ondrášek</span><span class="small soft">&nbsp; (před 20 min)</span></div>
+            <div><span class="heading-inline">🥃 Novas</span><span class="small soft">&nbsp; (před 5 min)</span></div>
             <div class="field-label" style="margin-top:6px">Teď nepijí</div>
-            <div class="heading-inline">Arthur</div>
+            <div class="heading-inline">Kláruš</div>
             break;
         case "best":
-            <div class="small soft">🏆 Nejvíc piješ s: <span style="color:var(--ink)">Denda 14 · Figo 9 · Bílas 6</span></div>
-            <div><span class="heading-inline">🥇 Denda</span><span class="small soft">&nbsp; (14 večerů)</span></div>
-            <div><span class="heading-inline">🥈 Figo</span><span class="small soft">&nbsp; (9 večerů)</span></div>
+            <div class="small soft">🏆 Nejvíc piješ s: <span style="color:var(--ink)">Ondrášek 14 · Novas 9 · Bílas 6</span></div>
+            <div><span class="heading-inline">🥇 Ondrášek</span><span class="small soft">&nbsp; (14 večerů)</span></div>
+            <div><span class="heading-inline">🥈 Novas</span><span class="small soft">&nbsp; (9 večerů)</span></div>
             <div><span class="heading-inline">🥉 Bílas</span><span class="small soft">&nbsp; (6 večerů)</span></div>
             break;
         case "place":
@@ -37,43 +37,74 @@
             <div class="center"><span class="tut-pill">🗺️ Mapa</span> &nbsp;⇄&nbsp; <span class="tut-pill">✈️ Letecká</span></div>
             <div class="small soft center">© ČÚZK · © Esri</div>
             break;
+        case "akce":
+            <div class="tut-bar">
+                <span>Hospody</span><span>Hry</span><span class="on">Akce<i>nové</i></span><span>Přátelé</span>
+            </div>
+            <div class="tut-sec">🎸 Zábavy v okolí</div>
+            <div class="small"><b class="tut-b">Jedovnice</b> – ples Bivojanky <span class="soft">· 17 km</span></div>
+            <div class="tut-sec">🏜️ Suchý únor 2027</div>
+            <div class="small">Ondrášek – přihlášen · Kláruš – přihlášena</div>
+            <div class="tut-sec">🍻 S kámoši</div>
+            <div class="small soft">Pozvánky do hospody · Akce u kámošů</div>
+            break;
+        case "zabavy":
+            <div class="tut-chips"><span class="tut-chip">Víkend</span><span class="tut-chip on">14 dní</span><span class="tut-chip">30 km</span></div>
+            <div class="small soft" style="margin-top:4px">pátek 15. 1. · 20:00</div>
+            <div class="small"><b class="tut-b"><u>Jedovnice</u></b> – ples Bivojanky</div>
+            <div class="small soft">Arcus · 17 km</div>
+            <div class="small soft" style="margin-top:4px">sobota 23. 1. · 20:00</div>
+            <div class="small"><b class="tut-b"><u>Blansko</u></b> – Skautský ples</div>
+            <div class="small soft">Akcent · 14 km</div>
+            <div class="tut-chips" style="margin-top:4px"><span class="tut-chip on">📍 Na mapě</span><span class="tut-chip">⭐ Uložit na mapu</span></div>
+            break;
         case "suchy":
-            <div class="small soft">🏜️ Suchý únor 2027</div>
-            <div><span class="heading-inline">Ty</span><span class="small soft">&nbsp; drží 12 dní</span></div>
-            <div><span class="heading-inline">Denda</span><span class="small soft">&nbsp; drží 12 dní</span></div>
-            <div><span class="heading-inline">Figo</span><span class="small soft">&nbsp; 💀 vypadl 5. 2.</span></div>
+            <div class="tut-sec">🏜️ Suchý únor 2027</div>
+            <div class="small">Ty – drží 12 dní</div>
+            <div class="small">Ondrášek – drží 12 dní</div>
+            <div class="small">Kláruš – drží 12 dní</div>
+            <div class="small">Novas – 💀 vypadl 5. 2.</div>
+            <div class="small soft">+ 23 dalších lidí v appce</div>
+            <div class="tut-chips" style="justify-content:center"><span class="tut-chip on">Jdu do toho 🏜️</span></div>
             break;
         case "rocenka":
-            <div class="small soft center">Tvůj rok 2026 🍻</div>
-            <div><span class="heading-inline">🍺 48 piv</span><span class="small soft">&nbsp; 🍷 6 vín</span></div>
-            <div><span class="heading-inline">Hospoda roku</span><span class="small soft">&nbsp; U Peťky</span></div>
-            <div><span class="heading-inline">Parťák roku</span><span class="small soft">&nbsp; Denda</span></div>
+            <div class="tut-card">
+                <div class="tut-big">Tvůj rok 2026</div>
+                <div class="center">🍺 48 · 🍷 6 · 🥃 11</div>
+                <div class="small center">🏠 Hospoda roku: <b class="tut-b">U Peťky</b></div>
+                <div class="small center">🤝 Parťák roku: <b class="tut-b">Ondrášek</b></div>
+                <div class="small soft center">Bílas by tohle nedal.</div>
+            </div>
+            <div class="tut-chips" style="justify-content:center"><span class="tut-chip on">📤 Poslat jako obrázek</span></div>
             break;
         case "widget":
-            <div><span class="heading-inline">Dnes</span><span class="small soft">&nbsp; 5 kousků</span></div>
-            <div class="grid4" style="margin-top:6px">
-                @foreach (var e in new[] { "🍺", "🍷", "🥃", "🍹" })
-                {
-                    <div class="tut-chip">@e</div>
-                }
+            <div class="tut-home">
+                <div class="tut-w">
+                    <div class="small"><b class="tut-b">Dnes</b> <span class="soft">5 kousků · 0,9 ‰</span></div>
+                    <div class="tut-chips"><span class="tut-chip">🍺</span><span class="tut-chip">🍷</span><span class="tut-chip">🥃</span><span class="tut-chip">🍹</span></div>
+                </div>
+                <div class="tut-w small">🍻 Pijou: Kláruš 🍺 · ElmoS 🥃</div>
             </div>
             <div class="small soft center">jen v appce pro Android</div>
             break;
-        case "zabavy":
-            <div class="small soft">🎸 Zábavy v okolí</div>
-            <div><span class="heading-inline">so 23. 1.</span><span class="small soft">&nbsp; Blansko – Skautský ples</span></div>
-            <div><span class="heading-inline">pá 29. 1.</span><span class="small soft">&nbsp; Jedovnice – ples SK</span></div>
-            <div><span class="heading-inline">so 30. 1.</span><span class="small soft">&nbsp; Sloup – farní ples</span></div>
+        case "global":
+            <div class="tut-chips"><span class="tut-chip on">Všichni</span><span class="tut-chip">Jen kámoši</span><span class="tut-chip on">Měsíc</span></div>
+            <div class="tut-sec">🏆 Síň slávy</div>
+            <div class="small">🥇 ElmoS <span class="soft">(41 kousků)</span></div>
+            <div class="small">🥈 Bílas <span class="soft">(33)</span></div>
+            <div class="small">🥉 Novas <span class="soft">(27)</span></div>
+            <div class="small" style="margin-top:4px">🍺 Alkoholik dne: <b class="tut-b">Kláruš</b></div>
             break;
         case "misc16":
-            <div class="small soft center">🔊 pšš – kámoš si s tebou připíjí</div>
-            <div><span class="heading-inline">🏆 U Peťky</span><span class="small soft">&nbsp; 12 návštěv</span></div>
-            <div class="small soft center">⏰ Už 30 minut nic? (i na webu)</div>
+            <div class="small">🔊 <b class="tut-b">pšš</b> – kámoš si s tebou připíjí</div>
+            <div class="small">🏆 U Peťky <span class="soft">(12 návštěv · 30 kousků)</span></div>
+            <div class="small">⏰ Už 30 minut nic? <span class="soft">(i na webu)</span></div>
+            <div class="small">🔗 Tvoje hospoda + mapa = <span class="soft">jedna</span></div>
             break;
         case "misc":
             <div class="small soft center">🌍 Wien · Salzburg · Bayern… hospody i venku</div>
-            <div><span class="heading-inline">1. Denda ⠿</span><span class="small soft">&nbsp; (podrž a přetáhni)</span></div>
-            <div><span class="heading-inline">2. Figo ⠿</span></div>
+            <div><span class="heading-inline">1. Ondrášek ⠿</span><span class="small soft">&nbsp; (podrž a přetáhni)</span></div>
+            <div><span class="heading-inline">2. Novas ⠿</span></div>
             break;
         default:
             <div class="small soft center">📍 U Peťky · ≈ 0,8 ‰ · střízlivý ve 2:30</div>

@@ -11,15 +11,17 @@
 
         <!-- Zábavy kapel: filtry (kdy, jak daleko, které kapely) + tabulka po dnech; ťuk na řádek = detail -->
         <Border Grid.Row="1" Style="{StaticResource Listek}">
-            <Grid RowDefinitions="Auto, Auto, Auto, Auto, *" RowSpacing="6">
-                <Label Grid.Row="0" Text="🎸 Zábavy" Style="{StaticResource Title}" Margin="0" />
-                <Grid Grid.Row="1" x:Name="WhenRow" ColumnDefinitions="*, *, *" ColumnSpacing="6" />
-                <Grid Grid.Row="2" x:Name="KmRow" ColumnDefinitions="*, *, *, *" ColumnSpacing="6" />
-                <FlexLayout Grid.Row="3" x:Name="BandsRow" Wrap="Wrap" JustifyContent="Start" />
-                <ScrollView Grid.Row="4">
+            <!-- filtry i seznam se posouvají spolu (jako na webu) -->
+            <ScrollView>
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="🎸 Zábavy" Style="{StaticResource Title}" Margin="0" />
+                    <Grid x:Name="WhenRow" ColumnDefinitions="*, *, *" ColumnSpacing="6" />
+                    <Grid x:Name="KmRow" ColumnDefinitions="*, *, *, *" ColumnSpacing="6" />
+                    <!-- kapely po třech v řádku (FlexLayout na Androidu tlačítka roztahoval přes půl šířky) -->
+                    <Grid x:Name="BandsRow" ColumnDefinitions="*, *, *" ColumnSpacing="6" RowSpacing="6" />
                     <VerticalStackLayout x:Name="ListBox" Spacing="2" />
-                </ScrollView>
-            </Grid>
+                </VerticalStackLayout>
+            </ScrollView>
         </Border>
     </Grid>
 </ContentPage>

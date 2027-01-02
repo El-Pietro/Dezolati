@@ -363,6 +363,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tut-rows { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
 .tut-chip { border: 1.5px solid #C9B98F; border-radius: 14px; background: #ECECE0; padding: 2px 10px; margin: 4px 0; text-align: center; font-size: var(--f-body); }
 .tut-chip.on { border-color: #6B3E1E; background: #E9D8BE; }
+.tut-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tut-chips .tut-chip { margin: 2px 0; padding: 0 12px; font-size: var(--f-small); }
+.tut-b { font-family: CaveatBold, Caveat, cursive; font-weight: normal; }
+.tut-sec { font-size: var(--f-label); margin-top: 6px; line-height: 1.2; }
+.tut-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: #4D2710; border-radius: 6px; padding: 5px; }
+.tut-bar span { position: relative; border: 1.5px solid #F5F5DC; border-radius: 6px; color: #F5F5DC; text-align: center; font-size: var(--f-small); line-height: 1.6; opacity: .55; }
+.tut-bar span.on { opacity: 1; border-width: 2.5px; background: rgba(245,245,220,.15); }
+.tut-bar i { position: absolute; top: -9px; right: -4px; font-style: normal; font-size: 12px; background: #B23A2B; color: #fff; border-radius: 8px; padding: 0 5px; line-height: 16px; }
+.tut-card { border: 1.5px dashed #C9B98F; border-radius: 8px; padding: 6px 8px; background: #FFFDF0; }
+.tut-big { font-family: CaveatBold, Caveat, cursive; font-size: var(--f-heading); text-align: center; line-height: 1.1; }
+.tut-home { background: #4D2710; border-radius: 10px; padding: 8px; display: grid; gap: 6px; }
+.tut-w { background: #F5F5DC; border-radius: 8px; padding: 4px 8px; }
 .tut-pill { display: inline-block; border: 1.5px solid #6B3E1E; border-radius: 16px; background: var(--paper); padding: 1px 10px; font-size: 20px; }
 
 /* Sedíme spolu: kartička kámoše */

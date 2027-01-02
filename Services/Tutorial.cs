@@ -6,7 +6,7 @@
     /// <summary>
     /// „Ukázat, jak to funguje“ u novinek: pár lístků za sebou (Další / Přeskočit) ke každé verzi.
     /// Náhledy: „pub“ hospoda na lístku, „friends“ Kámoši podle hospod, „listek“ nový hlavní lístek,
-    /// 3.16: „suchy“ Suchý únor, „rocenka“ roční souhrn, „widget“ lístek na ploše, „misc16“ drobnosti.
+    /// 3.16: „akce“ stránka Akce, „zabavy“, „suchy“ Suchý únor, „rocenka“, „widget“, „global“ celkové statistiky, „misc16“ drobnosti.
     /// </summary>
     public static class Tutorial
     {
@@ -14,21 +14,24 @@
         {
             ["3.16"] = new[]
             {
-                new TutorialStep("Suchý únor 🏜️",
-                    "Nahoře na lístku je nové tlačítko Akce – tam se do konce ledna přihlásíš do Suchého února. Kdo si v únoru cokoli zapíše, vypadne – a kámoši dostanou oznámení. Ťukni na nadpis a uvidíš, jak drží celá appka.",
+                new TutorialStep("Nová stránka Akce 🎉",
+                    "Na hlavním lístku přibylo nahoře tlačítko Akce. Je tam všechno, co se kolem pití děje: zábavy a plesy v okolí, Suchý únor a pozvánky do hospody. Přátelé tak zůstali jen kámošům.",
+                    "akce"),
+                new TutorialStep("🎸 Zábavy v okolí",
+                    "Appka každý den projede weby kapel a ukáže, kde v okolí hrají – plesy, zábavy, hody. Ve Všech zábavách si vyfiltruješ termín, vzdálenost i kapely. Ťukni na akci: detail, mapa a uložení na mapu. V pátek ti appka připomene, co je o víkendu.",
+                    "zabavy"),
+                new TutorialStep("🏜️ Suchý únor",
+                    "V Akcích se do konce ledna přihlásíš. Od 1. 2. kdo si cokoli zapíše, vypadne – a kámoši dostanou oznámení. Odhlásit se nejde, tak si to rozmysli. Ťukni na nadpis a uvidíš, jak drží celá appka.",
                     "suchy"),
-                new TutorialStep("Tvůj rok 2026",
-                    "Co všechno jsi vypil(a), hospoda a parťák roku, nejdelší série. V lednu ho najdeš ve svých statistikách a můžeš ho poslat dál.",
+                new TutorialStep("Tvůj rok 2026 🍻",
+                    "Co všechno jsi vypil(a), hospoda a parťák roku, nejdelší série. V lednu ho najdeš ve svých statistikách a pošleš ho kámošům jako obrázek.",
                     "rocenka"),
                 new TutorialStep("Lístek na ploše",
                     "V appce pro Android si podrž plochu → Widgety → Dezoláti. Lístek s čárkami, tlačítka 🍺 🍷 🥃 🍹, mini pivo, promile, Suchý únor i kdo z kámošů pije – zapíšeš bez otevírání appky.",
                     "widget"),
                 new TutorialStep("Celkové statistiky 🌍",
                     "Ve svých statistikách ťukni na „Celkové statistiky“: síň slávy celé appky (týden, měsíc, celkem), alkoholik dne, kdy se nejvíc pije a nejoblíbenější hospody. Přepneš i na „Jen kámoši“. Kdo nechce být v žebříčku jménem, vypne to v Nastavení.",
-                    "best"),
-                new TutorialStep("🎸 Zábavy v okolí",
-                    "V Akcích uvidíš, kde v okolí hrají kapely – plesy, zábavy, hody. Ve Všech zábavách si je vyfiltruješ (víkend, vzdálenost, kapely), ťukem otevřeš detail, mapu a uložíš si akci na mapu. V pátek a v sobotu ti appka jednou připomene, co je o víkendu.",
-                    "zabavy"),
+                    "global"),
                 new TutorialStep("A ještě…",
                     "Připíjení teď zní jako otevřené pivo. Nejčastější hospody se řadí podle návštěv, ne podle vypitého. A na webu chodí připomínka „Už 30 minut nic?“ – zapneš ji v Nastavení. Hospoda, kterou jsi přidal(a) a pak se objevila v mapě, se s ní sama spojí.",
                     "misc16"),

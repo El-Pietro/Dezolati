@@ -49,15 +49,18 @@ public partial class ZabavyPage : ContentPage
             KmRow.Add(Chip(t, km == k, () => { km = k; Preferences.Set("zabavy_km", k); }), i, 0);
         }
         BandsRow.Clear();
-        foreach (var band in Zabavy.Bands(all))
+        BandsRow.RowDefinitions.Clear();
+        var bands = Zabavy.Bands(all);
+        for (var i = 0; i < bands.Count; i++)
         {
+            var band = bands[i];
+            if (i % 3 == 0) BandsRow.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var b = Chip(band, !hidden.Contains(band), () =>
             {
                 if (!hidden.Remove(band)) hidden.Add(band);
                 Zabavy.HiddenBands = hidden;
             });
-            b.Margin = new Thickness(0, 0, 6, 6);
-            BandsRow.Add(b);
+            BandsRow.Add(b, i % 3, i / 3);
         }
 
         ListBox.Clear();
